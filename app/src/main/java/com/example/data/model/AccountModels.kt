@@ -327,10 +327,20 @@ fun formatCurrencyCents(
   cents: Long,
   currencyCode: String = "USD",
   showNegativeSign: Boolean = false,
+  wholeDollars: Boolean = false,
 ): String {
   val format = NumberFormat.getCurrencyInstance(Locale.US)
   runCatching { format.currency = Currency.getInstance(currencyCode) }
-  val absoluteDollars = kotlin.math.abs(cents) / 100.0
+  if (wholeDollars) {
+    format.maximumFractionDigits = 0
+    format.minimumFractionDigits = 0
+  }
+  val absoluteDollars =
+    if (wholeDollars) {
+      kotlin.math.round(kotlin.math.abs(cents) / 100.0)
+    } else {
+      kotlin.math.abs(cents) / 100.0
+    }
   val formatted = format.format(absoluteDollars)
   return when {
     cents < 0 || (showNegativeSign && cents > 0) -> "-$formatted"
