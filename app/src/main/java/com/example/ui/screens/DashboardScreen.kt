@@ -36,7 +36,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalance
-import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -233,7 +233,7 @@ fun DashboardScreen(
             modifier = Modifier.padding(end = 8.dp).testTag("settings_button"),
           ) {
             Icon(
-              imageVector = Icons.Rounded.Settings,
+              imageVector = Icons.Outlined.Settings,
               contentDescription = "Settings",
             )
           }
@@ -520,7 +520,7 @@ private fun CategoryGroupSection(
             Row(
               modifier =
                 Modifier.fillMaxWidth()
-                  .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
+                  .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
               verticalAlignment = Alignment.CenterVertically,
             ) {
               InstitutionLogo(
@@ -551,7 +551,7 @@ private fun CategoryGroupSection(
                 modifier =
                   Modifier.fillMaxWidth()
                     .clickable { onAccountClick(account) }
-                    .padding(start = 56.dp, end = 16.dp, top = 8.dp, bottom = bottomPadding)
+                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomPadding)
                     .testTag("account_row_${account.id}"),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
@@ -581,7 +581,7 @@ private fun CategoryGroupSection(
 
               if (accountIndex < accounts.lastIndex) {
                 HorizontalDivider(
-                  modifier = Modifier.padding(start = 56.dp, end = 16.dp),
+                  modifier = Modifier.padding(horizontal = 16.dp),
                   color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
                 )
               }
