@@ -43,6 +43,11 @@ data class LinkedConnection(
   val lastSyncedEpochMs: Long = System.currentTimeMillis(),
   val logoBase64: String? = null,
   val logoUrl: String? = null,
+  /**
+   * Provider account ids the user removed from Raven. Refresh skips these so removed accounts are
+   * not brought back the next time the provider returns them.
+   */
+  val excludedExternalAccountIds: List<String> = emptyList(),
 )
 
 data class AccountItem(

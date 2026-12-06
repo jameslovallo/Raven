@@ -68,6 +68,7 @@ object YamlCryptoEngine {
           "lastSyncedEpochMs" to conn.lastSyncedEpochMs,
           "logoBase64" to (conn.logoBase64 ?: ""),
           "logoUrl" to (conn.logoUrl ?: ""),
+          "excludedExternalAccountIds" to conn.excludedExternalAccountIds,
         )
       }
     val root =
@@ -150,6 +151,10 @@ object YamlCryptoEngine {
           (entry["lastSyncedEpochMs"] as? Number)?.toLong() ?: System.currentTimeMillis()
         val logoBase64 = entry["logoBase64"]?.toString()?.takeIf { it.isNotBlank() }
         val logoUrl = entry["logoUrl"]?.toString()?.takeIf { it.isNotBlank() }
+        val excluded =
+          (entry["excludedExternalAccountIds"] as? List<*>)
+            ?.mapNotNull { it?.toString()?.takeIf { value -> value.isNotBlank() } }
+            .orEmpty()
         LinkedConnection(
           id = id,
           provider = provider,
@@ -159,6 +164,7 @@ object YamlCryptoEngine {
           lastSyncedEpochMs = lastSynced,
           logoBase64 = logoBase64,
           logoUrl = logoUrl,
+          excludedExternalAccountIds = excluded,
         )
       }
 
