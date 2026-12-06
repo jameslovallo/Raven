@@ -288,9 +288,25 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
 
   fun deleteAccount(accountId: String) {
     viewModelScope.launch {
+      val removed = accountsFlow.value.firstOrNull { it.id == accountId }
       val updated = accountsFlow.value.filterNot { it.id == accountId }
+      // Remember removed provider accounts so the next refresh doesn't bring them back.
+      val extId = removed?.externalAccountId
+      val updatedConnections =
+        if (removed?.connectionId != null && extId != null) {
+          connectionsFlow.value.map { conn ->
+            if (conn.id == removed.connectionId && extId !in conn.excludedExternalAccountIds) {
+              conn.copy(excludedExternalAccountIds = conn.excludedExternalAccountIds + extId)
+            } else {
+              conn
+            }
+          }
+        } else {
+          connectionsFlow.value
+        }
       accountsFlow.value = updated
-      repository.savePayload(updated, connectionsFlow.value)
+      connectionsFlow.value = updatedConnections
+      repository.savePayload(updated, updatedConnections)
       statusFlow.value = "Account removed"
     }
   }
@@ -362,7 +378,7 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
               val updatedConnections =
                 connectionsFlow.value.filterNot { it.id == connectionId } + newConnection
               val updatedAccounts =
-                repository.mergeSyncedAccounts(accountsFlow.value, connectionId, fetched)
+                repository.mergeSyncedAccounts(accountsFlow.value, connectionId, fetched).accounts
               connectionsFlow.value = updatedConnections
               accountsFlow.value = updatedAccounts
               repository.savePayload(updatedAccounts, updatedConnections)
@@ -418,7 +434,7 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
                 )
               val updatedConnections = connectionsFlow.value + connection
               val updatedAccounts =
-                repository.mergeSyncedAccounts(accountsFlow.value, connectionId, fetched)
+                repository.mergeSyncedAccounts(accountsFlow.value, connectionId, fetched).accounts
               connectionsFlow.value = updatedConnections
               accountsFlow.value = updatedAccounts
               repository.savePayload(updatedAccounts, updatedConnections)
@@ -449,7 +465,13 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
       connectionsFlow.value = outcome.connections
       refreshingFlow.value = false
       if (outcome.errors.isEmpty()) {
-        statusFlow.value = "Refreshed ${outcome.refreshedCount} live connection(s)"
+        val base = "Refreshed ${outcome.refreshedCount} live connection(s)"
+        statusFlow.value =
+          when (outcome.newAccountCount) {
+            0 -> base
+            1 -> "$base, found 1 new account"
+            else -> "$base, found ${outcome.newAccountCount} new accounts"
+          }
       } else {
         errorFlow.value = outcome.errors.first()
       }

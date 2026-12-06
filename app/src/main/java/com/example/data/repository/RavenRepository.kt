@@ -16,10 +16,12 @@ import com.example.data.model.AccountItem
 import com.example.data.model.LinkedConnection
 import com.example.data.model.SyncMetadata
 import com.example.data.model.SyncProvider
+import com.example.data.sync.AccountMergeResult
 import com.example.data.sync.GoogleDriveAppDataSyncManager
 import com.example.data.sync.LocalFolderSyncManager
 import com.example.data.sync.PlaidClient
 import com.example.data.sync.SimpleFinClient
+import com.example.data.sync.mergeProviderAccounts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -190,31 +192,14 @@ class RavenRepository(private val context: Context) {
     existingAccounts: List<AccountItem>,
     connectionId: String,
     fetchedAccounts: List<AccountItem>,
-  ): List<AccountItem> {
-    val existingByExtId =
-      existingAccounts
-        .filter { it.connectionId == connectionId && it.externalAccountId != null }
-        .associateBy { it.externalAccountId!! }
-
-    val mergedNew =
-      fetchedAccounts.map { fresh ->
-        val prior = fresh.externalAccountId?.let { existingByExtId[it] }
-        if (prior != null) {
-          fresh.copy(
-            id = prior.id,
-            category = prior.category, // preserve user category override if customized
-            accountLabel = prior.accountLabel.ifBlank { fresh.accountLabel },
-            logoBase64 = fresh.logoBase64 ?: prior.logoBase64,
-            logoUrl = fresh.logoUrl ?: prior.logoUrl,
-          )
-        } else {
-          fresh
-        }
-      }
-
-    val otherAccounts = existingAccounts.filterNot { it.connectionId == connectionId }
-    return otherAccounts + mergedNew
-  }
+    excludedExternalAccountIds: Set<String> = emptySet(),
+  ): AccountMergeResult =
+    mergeProviderAccounts(
+      existingAccounts,
+      connectionId,
+      fetchedAccounts,
+      excludedExternalAccountIds,
+    )
 
   suspend fun refreshLiveConnections(
     currentAccounts: List<AccountItem>,
@@ -223,6 +208,7 @@ class RavenRepository(private val context: Context) {
     var workingAccounts = currentAccounts
     val updatedConnections = mutableListOf<LinkedConnection>()
     var successCount = 0
+    var newAccountCount = 0
     val errors = mutableListOf<String>()
 
     for (conn in connections) {
@@ -254,7 +240,15 @@ class RavenRepository(private val context: Context) {
 
       result
         .onSuccess { fetched ->
-          workingAccounts = mergeSyncedAccounts(workingAccounts, conn.id, fetched)
+          val merge =
+            mergeSyncedAccounts(
+              workingAccounts,
+              conn.id,
+              fetched,
+              conn.excludedExternalAccountIds.toSet(),
+            )
+          workingAccounts = merge.accounts
+          newAccountCount += merge.addedAccounts.size
           updatedConnections +=
             conn.copy(
               lastSyncedEpochMs = System.currentTimeMillis(),
@@ -274,6 +268,7 @@ class RavenRepository(private val context: Context) {
       accounts = workingAccounts,
       connections = updatedConnections,
       refreshedCount = successCount,
+      newAccountCount = newAccountCount,
       errors = errors,
     )
   }
@@ -282,6 +277,7 @@ class RavenRepository(private val context: Context) {
     val accounts: List<AccountItem>,
     val connections: List<LinkedConnection>,
     val refreshedCount: Int,
+    val newAccountCount: Int,
     val errors: List<String>,
   )
 
