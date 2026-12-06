@@ -110,9 +110,11 @@ class MainActivity : ComponentActivity() {
           onHandleInstitutionClick = { id, name, domain, cb ->
             viewModel.handleInstitutionClick(context, id, name, domain, cb)
           },
-          onLinkApp = { id, pkg ->
-            viewModel.linkAppToInstitution(id, pkg, context)
+          onLinkApp = { id, pkg, launch ->
+            viewModel.linkAppToInstitution(id, pkg, context, launch)
           },
+          onClearLinkedApp = viewModel::clearLinkedApp,
+          onLoadInstalledApps = { cb -> viewModel.loadInstalledApps(context, cb) },
         )
       }
     }
