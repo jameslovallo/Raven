@@ -44,8 +44,9 @@ data class LinkedConnection(
   val logoBase64: String? = null,
   val logoUrl: String? = null,
   /**
-   * Provider account ids the user removed from Raven. Refresh skips these so removed accounts are
-   * not brought back the next time the provider returns them.
+   * Legacy: provider account ids the user removed from Raven before accounts could be hidden. If the
+   * provider returns one of these and it is not stored locally, it is re-added as a hidden account
+   * (it was removed, so it must not reappear on the overview).
    */
   val excludedExternalAccountIds: List<String> = emptyList(),
 )
@@ -64,6 +65,8 @@ data class AccountItem(
   val externalAccountId: String? = null,
   val logoBase64: String? = null,
   val logoUrl: String? = null,
+  /** Hidden accounts stay in Raven (and keep syncing) but are left out of the overview and totals. */
+  val isHidden: Boolean = false,
 )
 
 data class CategoryGroup(
@@ -379,6 +382,9 @@ fun formatCompactCurrencyCents(cents: Long): String {
     }
   }
 }
+
+/** Accounts shown on the overview. Hidden accounts are excluded from lists, category sums and totals. */
+fun List<AccountItem>.visibleOnly(): List<AccountItem> = filterNot { it.isHidden }
 
 fun computeTotalAssetsCents(accounts: List<AccountItem>): Long {
   return accounts

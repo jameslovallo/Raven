@@ -142,16 +142,17 @@ fun DashboardScreen(
     category: AccountCategory,
     balanceCents: Long,
   ) -> Unit,
-  onDeleteAccount: (String) -> Unit,
+  onRenameAccount: (accountId: String, newName: String) -> Unit,
+  onSetAccountHidden: (accountId: String, hidden: Boolean) -> Unit,
   onPickLocalFolder: () -> Unit,
   onUnlinkLocalFolder: () -> Unit,
   onPushLocal: (String) -> Unit,
   onPullLocal: (String) -> Unit,
   onDriveSync: (PendingDriveAction, String) -> Unit,
   onClearMessages: () -> Unit,
-  onHandleInstitutionClick: (String, String, String?, (List<AppInfo>) -> Unit) -> Unit,
-  onLinkApp: (institutionId: String, packageName: String, launch: Boolean) -> Unit,
-  onClearLinkedApp: (institutionId: String) -> Unit,
+  onHandleInstitutionClick: (List<String>, String, String?, (List<AppInfo>) -> Unit) -> Unit,
+  onLinkApp: (accountIds: List<String>, packageName: String, launch: Boolean) -> Unit,
+  onClearLinkedApp: (accountIds: List<String>) -> Unit,
   onLoadInstalledApps: ((List<AppInfo>) -> Unit) -> Unit,
 ) {
   val snackbarHostState = remember { SnackbarHostState() }
@@ -163,7 +164,8 @@ fun DashboardScreen(
   var showAddSheet by remember { mutableStateOf(false) }
   var showSettingsSheet by remember { mutableStateOf(false) }
   var editingAccount by remember { mutableStateOf<AccountItem?>(null) }
-  var pendingAppPickerInstitution by remember { mutableStateOf<Pair<String, String>?>(null) }
+  // Account ids the picker will assign to, plus the name shown in its title.
+  var pendingAppPicker by remember { mutableStateOf<Pair<List<String>, String>?>(null) }
   // True when the picker was opened from Settings (assign only) rather than by tapping a header.
   var appPickerFromSettings by remember { mutableStateOf(false) }
   var availableAppsForPicker by remember { mutableStateOf<List<AppInfo>>(emptyList()) }
@@ -292,10 +294,10 @@ fun DashboardScreen(
             onAddClick = { showAddSheet = true },
             onImportClick = { showSettingsSheet = true },
             onHandleInstitutionClick = onHandleInstitutionClick,
-            onOpenAppPicker = { instId, instName, apps ->
+            onOpenAppPicker = { accountIds, title, apps ->
               appPickerFromSettings = false
               availableAppsForPicker = apps
-              pendingAppPickerInstitution = instId to instName
+              pendingAppPicker = accountIds to title
             },
           )
         }
@@ -320,13 +322,14 @@ fun DashboardScreen(
   editingAccount?.let { selected ->
     EditAccountSheet(
       account = selected,
+      linkedPackageName = uiState.linkedApps[selected.id]?.takeIf { it.isNotBlank() },
       onDismiss = { editingAccount = null },
       onUpdate = { id, name, label, category, cents ->
         onUpdateAccount(id, name, label, category, cents)
         editingAccount = null
       },
-      onDelete = { id ->
-        onDeleteAccount(id)
+      onHide = { id ->
+        onSetAccountHidden(id, true)
         editingAccount = null
       },
     )
@@ -340,16 +343,16 @@ fun DashboardScreen(
       savedPassphraseHint = uiState.savedPassphraseHint,
       isSyncing = uiState.isSyncing,
       linkedApps = uiState.linkedApps,
-      onChooseLinkedApp = { instId, instName ->
+      onChooseLinkedApp = { accountId, accountName ->
         onLoadInstalledApps { apps ->
           appPickerFromSettings = true
           availableAppsForPicker = apps
-          pendingAppPickerInstitution = instId to instName
+          pendingAppPicker = listOf(accountId) to accountName
         }
       },
-      onClearLinkedApp = onClearLinkedApp,
+      onRenameAccount = onRenameAccount,
+      onSetAccountHidden = onSetAccountHidden,
       onDismiss = { showSettingsSheet = false },
-      onDeleteAccount = { id -> onDeleteAccount(id) },
       onPickLocalFolder = onPickLocalFolder,
       onUnlinkLocalFolder = onUnlinkLocalFolder,
       onPushLocal = onPushLocal,
@@ -358,21 +361,22 @@ fun DashboardScreen(
     )
   }
 
-  pendingAppPickerInstitution?.let { (instId, instName) ->
+  pendingAppPicker?.let { (accountIds, title) ->
     AppPickerSheet(
-      institutionName = instName,
+      institutionName = title,
       installedApps = availableAppsForPicker,
-      currentPackageName = uiState.linkedApps[instId]?.takeIf { it.isNotBlank() },
+      currentPackageName =
+        accountIds.firstNotNullOfOrNull { uiState.linkedApps[it]?.takeIf { pkg -> pkg.isNotBlank() } },
       onSelectApp = { pkg ->
         // From Settings we only assign; from a header tap we assign and open the app.
-        onLinkApp(instId, pkg, !appPickerFromSettings)
-        pendingAppPickerInstitution = null
+        onLinkApp(accountIds, pkg, !appPickerFromSettings)
+        pendingAppPicker = null
       },
       onClearApp = {
-        onClearLinkedApp(instId)
-        pendingAppPickerInstitution = null
+        onClearLinkedApp(accountIds)
+        pendingAppPicker = null
       },
-      onDismiss = { pendingAppPickerInstitution = null },
+      onDismiss = { pendingAppPicker = null },
     )
   }
 }
@@ -485,8 +489,8 @@ private fun CategoryPagerPage(
   onAccountClick: (AccountItem) -> Unit,
   onAddClick: () -> Unit,
   onImportClick: () -> Unit,
-  onHandleInstitutionClick: (String, String, String?, (List<AppInfo>) -> Unit) -> Unit,
-  onOpenAppPicker: (String, String, List<AppInfo>) -> Unit,
+  onHandleInstitutionClick: (List<String>, String, String?, (List<AppInfo>) -> Unit) -> Unit,
+  onOpenAppPicker: (List<String>, String, List<AppInfo>) -> Unit,
 ) {
   val populatedGroups =
     section.categories
@@ -528,8 +532,8 @@ private fun CategoryGroupSection(
   group: CategoryGroup,
   linkedApps: Map<String, String>,
   onAccountClick: (AccountItem) -> Unit,
-  onHandleInstitutionClick: (String, String, String?, (List<AppInfo>) -> Unit) -> Unit,
-  onOpenAppPicker: (String, String, List<AppInfo>) -> Unit,
+  onHandleInstitutionClick: (List<String>, String, String?, (List<AppInfo>) -> Unit) -> Unit,
+  onOpenAppPicker: (List<String>, String, List<AppInfo>) -> Unit,
 ) {
   AnimatedVisibility(
     visible = true,
@@ -578,12 +582,13 @@ private fun CategoryGroupSection(
                   .clickable {
                     val brand = InstitutionCatalog.findById(institution.institutionId)
                       ?: InstitutionCatalog.matchByInstitutionName(institution.institutionName)
+                    val accountIds = accounts.map { it.id }
                     onHandleInstitutionClick(
-                      institution.institutionId,
+                      accountIds,
                       institution.institutionName,
                       brand?.domain,
                     ) { apps ->
-                      onOpenAppPicker(institution.institutionId, institution.institutionName, apps)
+                      onOpenAppPicker(accountIds, institution.institutionName, apps)
                     }
                   }
                   .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp),
@@ -592,7 +597,8 @@ private fun CategoryGroupSection(
               InstitutionLogo(
                 institutionId = institution.institutionId,
                 institutionName = institution.institutionName,
-                linkedPackageName = linkedApps[institution.institutionId]?.takeIf { it.isNotBlank() },
+                linkedPackageName =
+                  accounts.firstNotNullOfOrNull { linkedApps[it.id]?.takeIf { pkg -> pkg.isNotBlank() } },
                 size = 30.dp,
                 logoBase64 = institution.logoBase64,
                 logoUrl = institution.logoUrl,
