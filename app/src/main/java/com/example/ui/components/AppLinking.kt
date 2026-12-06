@@ -39,10 +39,16 @@ private fun ApplicationInfo.isUserInstalled(includeUpdatedSystemApps: Boolean): 
   return !isSystem || (includeUpdatedSystemApps && isUpdatedSystem)
 }
 
+/**
+ * Lists launchable apps, sorted by label. By default this returns every app the user installed,
+ * plus preinstalled apps the user has updated from the store (Chrome, Gmail, ...). Pure
+ * preinstalled system apps are hidden. Requires the launcher `<queries>` entry in the manifest on
+ * Android 11+.
+ */
 fun getInstalledLauncherApps(
   context: Context,
   userAppsOnly: Boolean = true,
-  includeUpdatedSystemApps: Boolean = false,
+  includeUpdatedSystemApps: Boolean = true,
 ): List<AppInfo> {
   val pm = context.packageManager
   val mainIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
@@ -64,8 +70,9 @@ fun getInstalledLauncherApps(
         return@mapNotNull null
       }
 
-      val appName = resolveInfo.loadLabel(pm).toString()
-      val icon = runCatching { resolveInfo.loadIcon(pm) }.getOrNull() ?: return@mapNotNull null
+      val appName = runCatching { resolveInfo.loadLabel(pm).toString() }.getOrNull()
+        ?.takeIf { it.isNotBlank() } ?: pkg
+      val icon = runCatching { resolveInfo.loadIcon(pm) }.getOrNull() ?: pm.defaultActivityIcon
       AppInfo(packageName = pkg, appName = appName, icon = icon)
     }
     .distinctBy { it.packageName }
@@ -80,7 +87,8 @@ fun inferAppForInstitution(context: Context, institutionName: String, domain: St
   // 1. Exact or partial match on app name
   apps.firstOrNull { app ->
     val appClean = app.appName.lowercase().replace(Regex("[^a-z0-9]"), "")
-    appClean.contains(cleanName) || cleanName.contains(appClean)
+    appClean.isNotEmpty() && cleanName.isNotEmpty() &&
+      (appClean.contains(cleanName) || cleanName.contains(appClean))
   }?.let { return it.packageName }
 
   // 2. Match on domain tokens in package name
@@ -93,7 +101,22 @@ fun inferAppForInstitution(context: Context, institutionName: String, domain: St
   return null
 }
 
+/** Value stored in the linked-apps map when the user explicitly cleared the link. */
+const val NO_LINKED_APP = ""
+
+/** The user-visible label of [packageName], or null if it is not installed. */
+fun appLabelFor(context: Context, packageName: String): String? =
+  runCatching {
+    val pm = context.packageManager
+    pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
+  }.getOrNull()
+
+/** True if [packageName] still has a launchable activity on this device. */
+fun isAppLaunchable(context: Context, packageName: String): Boolean =
+  packageName.isNotBlank() && context.packageManager.getLaunchIntentForPackage(packageName) != null
+
 fun launchApp(context: Context, packageName: String): Boolean {
+  if (packageName.isBlank()) return false
   val intent = context.packageManager.getLaunchIntentForPackage(packageName) ?: return false
   return runCatching {
     context.startActivity(intent)
