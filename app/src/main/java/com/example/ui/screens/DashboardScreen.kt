@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -36,9 +37,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.CreditCard
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.HomeWork
 import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material3.Button
@@ -49,8 +51,11 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -152,6 +157,7 @@ fun DashboardScreen(
 
   var showAddSheet by remember { mutableStateOf(false) }
   var showSyncSheet by remember { mutableStateOf(false) }
+  var showAllAccountsSheet by remember { mutableStateOf(false) }
   var editingAccount by remember { mutableStateOf<AccountItem?>(null) }
 
   val currentSelectedSection by rememberUpdatedState(uiState.selectedSection)
@@ -199,7 +205,7 @@ fun DashboardScreen(
       TopAppBar(
         colors =
           TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.background
+            containerColor = MaterialTheme.colorScheme.background,
           ),
         navigationIcon = {
           Box(
@@ -211,7 +217,7 @@ fun DashboardScreen(
         },
         title = {
           Text(
-            text = formatCurrencyCents(uiState.netBalanceCents),
+            text = formatCurrencyCents(uiState.netBalanceCents, wholeDollars = true),
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onBackground,
@@ -220,17 +226,17 @@ fun DashboardScreen(
         },
         actions = {
           FilledTonalIconButton(
-            onClick = { showSyncSheet = true },
+            onClick = { showAllAccountsSheet = true },
             colors =
               IconButtonDefaults.filledTonalIconButtonColors(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 contentColor = MaterialTheme.colorScheme.onSurface,
               ),
-            modifier = Modifier.padding(end = 8.dp).testTag("sync_sheet_button"),
+            modifier = Modifier.padding(end = 8.dp).testTag("all_accounts_button"),
           ) {
             Icon(
-              imageVector = Icons.Rounded.CloudSync,
-              contentDescription = stringResource(R.string.cd_sync_settings),
+              imageVector = Icons.Rounded.AccountCircle,
+              contentDescription = "All accounts",
             )
           }
         },
@@ -325,6 +331,125 @@ fun DashboardScreen(
       onDriveSync = onDriveSync,
     )
   }
+
+  if (showAllAccountsSheet) {
+    AllAccountsSheet(
+      accounts = uiState.accounts,
+      onDismiss = { showAllAccountsSheet = false },
+      onDeleteAccount = { id -> onDeleteAccount(id) },
+    )
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AllAccountsSheet(
+  accounts: List<AccountItem>,
+  onDismiss: () -> Unit,
+  onDeleteAccount: (String) -> Unit,
+) {
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  val sortedAccounts =
+    remember(accounts) { accounts.sortedBy { it.institutionName.lowercase() } }
+
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    sheetState = sheetState,
+    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+  ) {
+    Column(
+      modifier =
+        Modifier.fillMaxWidth()
+          .windowInsetsPadding(WindowInsets.navigationBars)
+          .padding(bottom = 24.dp),
+    ) {
+      Text(
+        text = "All Accounts",
+        style = MaterialTheme.typography.headlineSmall,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+      )
+      Spacer(modifier = Modifier.height(8.dp))
+      if (sortedAccounts.isEmpty()) {
+        Box(
+          modifier = Modifier.fillMaxWidth().padding(32.dp),
+          contentAlignment = Alignment.Center,
+        ) {
+          Text(
+            text = "No accounts added yet",
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      } else {
+        LazyColumn(
+          modifier = Modifier.fillMaxWidth().heightIn(max = 450.dp),
+          contentPadding = PaddingValues(horizontal = 8.dp),
+        ) {
+          items(sortedAccounts, key = { it.id }) { account ->
+            Row(
+              modifier =
+                Modifier.fillMaxWidth()
+                  .padding(horizontal = 16.dp, vertical = 10.dp)
+                  .testTag("all_accounts_row_${account.id}"),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f),
+              ) {
+                InstitutionLogo(
+                  institutionId = account.institutionId,
+                  institutionName = account.institutionName,
+                  size = 36.dp,
+                  logoBase64 = account.logoBase64,
+                  logoUrl = account.logoUrl,
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(
+                    text = account.institutionName,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                  if (account.accountLabel.isNotBlank()) {
+                    Text(
+                      text = account.accountLabel,
+                      style = MaterialTheme.typography.bodyMedium,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                  }
+                }
+              }
+              Spacer(modifier = Modifier.width(8.dp))
+              IconButton(
+                onClick = { onDeleteAccount(account.id) },
+                modifier = Modifier.testTag("remove_account_${account.id}"),
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.DeleteOutline,
+                  contentDescription = "Remove account",
+                  tint = MaterialTheme.colorScheme.error,
+                )
+              }
+            }
+            if (account != sortedAccounts.last()) {
+              HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
+              )
+            }
+          }
+        }
+      }
+    }
+  }
 }
 
 @Composable
@@ -413,7 +538,7 @@ private fun SummaryTypeCard(
         )
       }
       Text(
-        text = formatCurrencyCents(sumCents),
+        text = formatCurrencyCents(sumCents, wholeDollars = true),
         style = MaterialTheme.typography.titleLarge,
         fontWeight = FontWeight.Bold,
         color = MaterialTheme.colorScheme.onSurface,
@@ -436,7 +561,11 @@ private fun CategoryPagerPage(
   onImportClick: () -> Unit,
 ) {
   val populatedGroups =
-    section.categories.mapNotNull { groupByCategory[it] }.filter { it.accounts.isNotEmpty() }
+    section.categories
+      .asSequence()
+      .mapNotNull { groupByCategory[it] }
+      .filter { it.accounts.isNotEmpty() }
+      .toList()
 
   LazyColumn(
     modifier = Modifier.fillMaxSize().testTag("pager_page_${section.name}"),
@@ -487,7 +616,7 @@ private fun CategoryGroupSection(
           modifier = Modifier.testTag("category_header_${group.category.name}"),
         )
         Text(
-          text = formatCurrencyCents(group.categorySumCents),
+          text = formatCurrencyCents(group.categorySumCents, wholeDollars = true),
           style = MaterialTheme.typography.titleMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           modifier = Modifier.testTag("category_sum_${group.category.name}"),
@@ -501,6 +630,7 @@ private fun CategoryGroupSection(
       Surface(
         shape = RoundedCornerShape(22.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
         modifier = Modifier.fillMaxWidth(),
       ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -595,6 +725,7 @@ private fun CategoryEmptyCard(
   Surface(
     shape = RoundedCornerShape(24.dp),
     color = MaterialTheme.colorScheme.surfaceContainerLow,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
     modifier = Modifier.fillMaxWidth(),
   ) {
     Column(

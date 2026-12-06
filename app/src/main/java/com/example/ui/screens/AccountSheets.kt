@@ -26,7 +26,6 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Link
@@ -35,6 +34,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
+import java.util.Locale
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -563,7 +563,7 @@ fun EditAccountSheet(
   var labelInput by remember(account.id) { mutableStateOf(account.accountLabel) }
   var category by remember(account.id) { mutableStateOf(account.category) }
   var balanceInput by remember(account.id) {
-    mutableStateOf(String.format("%.2f", account.balanceCents / 100.0))
+    mutableStateOf(String.format(Locale.US, "%.2f", account.balanceCents / 100.0))
   }
 
   ModalBottomSheet(
