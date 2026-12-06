@@ -4,6 +4,8 @@ import com.example.data.model.AccountCategory
 import com.example.data.model.AccountItem
 import com.example.data.model.InstitutionCatalog
 import com.example.data.model.computeNetBalanceCents
+import com.example.data.model.computeTotalAssetsCents
+import com.example.data.model.computeTotalDebtsCents
 import com.example.data.model.formatCurrencyCents
 import com.example.data.model.groupAccountsByCategory
 import org.junit.Assert.assertEquals
@@ -45,6 +47,8 @@ class RavenLogicTest {
         ),
       )
 
+    assertEquals(4_500_000L, computeTotalAssetsCents(accounts))
+    assertEquals(2_150_000L, computeTotalDebtsCents(accounts))
     assertEquals(2_350_000L, computeNetBalanceCents(accounts))
 
     val grouped = groupAccountsByCategory(accounts)

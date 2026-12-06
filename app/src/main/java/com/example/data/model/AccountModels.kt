@@ -282,10 +282,20 @@ fun formatCurrencyCents(
   }
 }
 
+fun computeTotalAssetsCents(accounts: List<AccountItem>): Long {
+  return accounts
+    .filterNot { it.category.isLiability }
+    .sumOf { kotlin.math.abs(it.balanceCents) }
+}
+
+fun computeTotalDebtsCents(accounts: List<AccountItem>): Long {
+  return accounts
+    .filter { it.category.isLiability }
+    .sumOf { kotlin.math.abs(it.balanceCents) }
+}
+
 fun computeNetBalanceCents(accounts: List<AccountItem>): Long {
-  return accounts.sumOf { item ->
-    if (item.category.isLiability) -kotlin.math.abs(item.balanceCents) else item.balanceCents
-  }
+  return computeTotalAssetsCents(accounts) - computeTotalDebtsCents(accounts)
 }
 
 fun groupAccountsByCategory(accounts: List<AccountItem>): List<CategoryGroup> {
