@@ -248,7 +248,17 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
       repository.plaidClient
         .exchangePublicToken(publicToken)
         .onSuccess { exchange ->
-          val instName = institutionName?.takeIf { it.isNotBlank() } ?: "Connected Institution"
+          val visuals =
+            repository.plaidClient
+              .fetchInstitutionVisuals(
+                accessToken = exchange.accessToken,
+                plaidInstitutionIdHint = institutionId,
+              )
+              .getOrNull()
+          val instName =
+            institutionName?.takeIf { it.isNotBlank() }
+              ?: visuals?.name?.takeIf { it.isNotBlank() }
+              ?: "Connected Institution"
           val matched = InstitutionCatalog.matchByInstitutionName(instName)
           val resolvedInstId = matched?.id ?: institutionId?.takeIf { it.isNotBlank() } ?: "custom"
           val connectionId = "plaid_${exchange.itemId}"
@@ -260,6 +270,8 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
               institutionId = resolvedInstId,
               institutionName = matched?.name ?: instName,
               credential = exchange.accessToken,
+              logoBase64 = visuals?.logoBase64,
+              logoUrl = visuals?.logoUrl,
             )
 
           repository.plaidClient
@@ -268,6 +280,8 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
               connectionId = connectionId,
               institutionIdHint = resolvedInstId,
               institutionNameHint = instName,
+              logoBase64 = visuals?.logoBase64,
+              logoUrl = visuals?.logoUrl,
             )
             .onSuccess { fetched ->
               val updatedConnections =

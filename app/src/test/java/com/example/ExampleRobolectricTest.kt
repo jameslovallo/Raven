@@ -44,6 +44,8 @@ class ExampleRobolectricTest {
           provider = SyncProvider.PLAID,
           connectionId = "plaid_item_1",
           externalAccountId = "ext_1",
+          logoBase64 = "iVBORw0KGgoAAAANSUhEUg==",
+          logoUrl = "https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://msufcu.org&size=128",
         ),
         AccountItem(
           id = "2",
@@ -66,6 +68,7 @@ class ExampleRobolectricTest {
           institutionId = "msufcu",
           institutionName = "MSU Federal Credit Union",
           credential = "access-production-sample-token",
+          logoBase64 = "iVBORw0KGgoAAAANSUhEUg==",
         ),
         LinkedConnection(
           id = "sf_conn_1",
@@ -91,6 +94,8 @@ class ExampleRobolectricTest {
     assertEquals(2, decrypted.connections.size)
     assertEquals(SyncProvider.PLAID, decrypted.connections[0].provider)
     assertEquals(SyncProvider.SIMPLEFIN, decrypted.connections[1].provider)
+    assertEquals("iVBORw0KGgoAAAANSUhEUg==", decrypted.accounts[0].logoBase64)
+    assertEquals("iVBORw0KGgoAAAANSUhEUg==", decrypted.connections[0].logoBase64)
     assertEquals(1850000L, decrypted.accounts[1].balanceCents)
   }
 
@@ -106,7 +111,7 @@ class ExampleRobolectricTest {
             "name": "401(k) Plan",
             "currency": "USD",
             "balance": "124500.75",
-            "org": { "name": "Empower Retirement" }
+            "org": { "name": "Empower Retirement", "domain": "empower.com" }
           },
           {
             "id": "acc_2",
@@ -124,9 +129,11 @@ class ExampleRobolectricTest {
     assertEquals("empower", parsed[0].institutionId)
     assertEquals(AccountCategory.RETIREMENT, parsed[0].category)
     assertEquals(12_450_075L, parsed[0].balanceCents)
+    assertTrue(parsed[0].logoUrl?.contains("empower.com") == true)
 
     assertEquals("aidvantage", parsed[1].institutionId)
     assertEquals(AccountCategory.LOANS_MORTGAGE, parsed[1].category)
     assertEquals(1_420_050L, parsed[1].balanceCents)
+    assertTrue(parsed[1].logoUrl?.contains("aidvantage.com") == true)
   }
 }

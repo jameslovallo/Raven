@@ -519,6 +519,8 @@ private fun CategoryGroupSection(
                 institutionName = account.institutionName,
                 size = 42.dp,
                 accessibilityLabel = accessibleLabel,
+                logoBase64 = account.logoBase64,
+                logoUrl = account.logoUrl,
               )
 
               Text(

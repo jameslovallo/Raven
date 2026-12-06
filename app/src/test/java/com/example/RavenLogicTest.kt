@@ -9,7 +9,9 @@ import com.example.data.model.computeTotalDebtsCents
 import com.example.data.model.formatCompactCurrencyCents
 import com.example.data.model.formatCurrencyCents
 import com.example.data.model.groupAccountsByCategory
+import com.example.data.model.institutionIconUrl
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class RavenLogicTest {
@@ -79,5 +81,19 @@ class RavenLogicTest {
     assertEquals("$12.5k", formatCompactCurrencyCents(1_250_000L))
     assertEquals("-$142k", formatCompactCurrencyCents(-14_200_000L))
     assertEquals("$1.2M", formatCompactCurrencyCents(120_000_000L))
+  }
+
+  @Test
+  fun `institutionIconUrl normalizes domains and homepage URLs`() {
+    assertEquals(
+      "https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://www.msufcu.org&size=128",
+      institutionIconUrl("https://www.msufcu.org/personal/checking"),
+    )
+    assertEquals(
+      "https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://empower.com&size=128",
+      institutionIconUrl("empower.com"),
+    )
+    assertNull(institutionIconUrl("   "))
+    assertNull(institutionIconUrl(null))
   }
 }

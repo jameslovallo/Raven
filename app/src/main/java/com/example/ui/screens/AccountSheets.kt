@@ -580,6 +580,8 @@ fun EditAccountSheet(
           institutionId = account.institutionId,
           institutionName = account.institutionName,
           size = 46.dp,
+          logoBase64 = account.logoBase64,
+          logoUrl = account.logoUrl,
         )
         Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {

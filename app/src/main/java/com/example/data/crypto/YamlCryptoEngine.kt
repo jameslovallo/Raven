@@ -53,6 +53,8 @@ object YamlCryptoEngine {
           "provider" to account.provider.name,
           "connectionId" to (account.connectionId ?: ""),
           "externalAccountId" to (account.externalAccountId ?: ""),
+          "logoBase64" to (account.logoBase64 ?: ""),
+          "logoUrl" to (account.logoUrl ?: ""),
         )
       }
     val connectionMaps =
@@ -64,6 +66,8 @@ object YamlCryptoEngine {
           "institutionName" to conn.institutionName,
           "credential" to conn.credential,
           "lastSyncedEpochMs" to conn.lastSyncedEpochMs,
+          "logoBase64" to (conn.logoBase64 ?: ""),
+          "logoUrl" to (conn.logoUrl ?: ""),
         )
       }
     val root =
@@ -112,6 +116,8 @@ object YamlCryptoEngine {
           runCatching { SyncProvider.valueOf(providerName) }.getOrDefault(SyncProvider.MANUAL)
         val connectionId = entry["connectionId"]?.toString()?.takeIf { it.isNotBlank() }
         val externalAccountId = entry["externalAccountId"]?.toString()?.takeIf { it.isNotBlank() }
+        val logoBase64 = entry["logoBase64"]?.toString()?.takeIf { it.isNotBlank() }
+        val logoUrl = entry["logoUrl"]?.toString()?.takeIf { it.isNotBlank() }
         AccountItem(
           id = id,
           institutionId = institutionId,
@@ -124,6 +130,8 @@ object YamlCryptoEngine {
           provider = provider,
           connectionId = connectionId,
           externalAccountId = externalAccountId,
+          logoBase64 = logoBase64,
+          logoUrl = logoUrl,
         )
       }
 
@@ -140,6 +148,8 @@ object YamlCryptoEngine {
         val institutionName = entry["institutionName"]?.toString() ?: "Institution"
         val lastSynced =
           (entry["lastSyncedEpochMs"] as? Number)?.toLong() ?: System.currentTimeMillis()
+        val logoBase64 = entry["logoBase64"]?.toString()?.takeIf { it.isNotBlank() }
+        val logoUrl = entry["logoUrl"]?.toString()?.takeIf { it.isNotBlank() }
         LinkedConnection(
           id = id,
           provider = provider,
@@ -147,6 +157,8 @@ object YamlCryptoEngine {
           institutionName = institutionName,
           credential = credential,
           lastSyncedEpochMs = lastSynced,
+          logoBase64 = logoBase64,
+          logoUrl = logoUrl,
         )
       }
 

@@ -181,6 +181,8 @@ class RavenRepository(private val context: Context) {
             id = prior.id,
             category = prior.category, // preserve user category override if customized
             accountLabel = prior.accountLabel.ifBlank { fresh.accountLabel },
+            logoBase64 = fresh.logoBase64 ?: prior.logoBase64,
+            logoUrl = fresh.logoUrl ?: prior.logoUrl,
           )
         } else {
           fresh
@@ -201,6 +203,16 @@ class RavenRepository(private val context: Context) {
     val errors = mutableListOf<String>()
 
     for (conn in connections) {
+      var logoBase64 = conn.logoBase64
+      var logoUrl = conn.logoUrl
+      if (conn.provider == SyncProvider.PLAID && logoBase64.isNullOrBlank() && logoUrl.isNullOrBlank()) {
+        val visuals = plaidClient.fetchInstitutionVisuals(conn.credential).getOrNull()
+        if (visuals != null) {
+          logoBase64 = visuals.logoBase64
+          logoUrl = visuals.logoUrl
+        }
+      }
+
       val result =
         when (conn.provider) {
           SyncProvider.PLAID ->
@@ -209,6 +221,8 @@ class RavenRepository(private val context: Context) {
               connectionId = conn.id,
               institutionIdHint = conn.institutionId,
               institutionNameHint = conn.institutionName,
+              logoBase64 = logoBase64,
+              logoUrl = logoUrl,
             )
           SyncProvider.SIMPLEFIN ->
             simpleFinClient.fetchAccounts(accessUrl = conn.credential, connectionId = conn.id)
@@ -218,7 +232,12 @@ class RavenRepository(private val context: Context) {
       result
         .onSuccess { fetched ->
           workingAccounts = mergeSyncedAccounts(workingAccounts, conn.id, fetched)
-          updatedConnections += conn.copy(lastSyncedEpochMs = System.currentTimeMillis())
+          updatedConnections +=
+            conn.copy(
+              lastSyncedEpochMs = System.currentTimeMillis(),
+              logoBase64 = logoBase64 ?: conn.logoBase64,
+              logoUrl = logoUrl ?: conn.logoUrl,
+            )
           successCount++
         }
         .onFailure { err ->

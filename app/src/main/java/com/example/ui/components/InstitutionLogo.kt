@@ -1,6 +1,9 @@
 package com.example.ui.components
 
+import android.graphics.BitmapFactory
+import android.util.Base64
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -9,6 +12,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -16,17 +23,24 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.data.model.InstitutionCatalog
+import com.example.data.model.institutionIconUrl
 
 @Composable
 fun RavenEmblem(
@@ -80,7 +94,10 @@ fun InstitutionLogo(
   modifier: Modifier = Modifier,
   size: Dp = 44.dp,
   accessibilityLabel: String = institutionName,
+  logoBase64: String? = null,
+  logoUrl: String? = null,
 ) {
+  val context = LocalContext.current
   val brand = InstitutionCatalog.findById(institutionId)
   val bgColor = brand?.let { Color(it.brandColorHex) } ?: MaterialTheme.colorScheme.secondaryContainer
   val fgColor = brand?.let { Color(it.accentColorHex) } ?: MaterialTheme.colorScheme.onSecondaryContainer
@@ -93,15 +110,71 @@ fun InstitutionLogo(
         .joinToString("") { it.first().uppercaseChar().toString() }
         .ifEmpty { "IN" }
 
+  val plaidBitmap: ImageBitmap? =
+    remember(logoBase64) {
+      if (logoBase64.isNullOrBlank()) {
+        null
+      } else {
+        runCatching {
+          val bytes = Base64.decode(logoBase64, Base64.DEFAULT)
+          BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+        }.getOrNull()
+      }
+    }
+
+  val resolvedUrl =
+    remember(logoUrl, brand?.domain, institutionName) {
+      logoUrl?.takeIf { it.isNotBlank() }
+        ?: institutionIconUrl(brand?.domain)
+        ?: institutionIconUrl(InstitutionCatalog.matchByInstitutionName(institutionName)?.domain)
+    }
+  var remoteLoaded by remember(resolvedUrl) { mutableStateOf(false) }
+
   Box(
     modifier =
       modifier
         .size(size)
         .clip(RoundedCornerShape(14.dp))
-        .background(bgColor)
+        .background(if (plaidBitmap != null || remoteLoaded) Color.White else bgColor)
         .semantics { contentDescription = accessibilityLabel },
     contentAlignment = Alignment.Center,
   ) {
+    if (plaidBitmap != null) {
+      Image(
+        bitmap = plaidBitmap,
+        contentDescription = null,
+        contentScale = ContentScale.Fit,
+        modifier = Modifier.fillMaxSize(0.86f),
+      )
+    } else {
+      FallbackInstitutionVector(
+        institutionId = institutionId,
+        shortCode = shortCode,
+        bgColor = bgColor,
+        fgColor = fgColor,
+      )
+      if (resolvedUrl != null) {
+        AsyncImage(
+          model = ImageRequest.Builder(context).data(resolvedUrl).crossfade(true).build(),
+          contentDescription = null,
+          contentScale = ContentScale.Crop,
+          onSuccess = { remoteLoaded = true },
+          onError = { remoteLoaded = false },
+          modifier = Modifier.fillMaxSize(),
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun FallbackInstitutionVector(
+  institutionId: String,
+  shortCode: String,
+  bgColor: Color,
+  fgColor: Color,
+) {
+  Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
     when (institutionId) {
       "chase" -> {
         Canvas(modifier = Modifier.fillMaxSize(0.58f)) {
