@@ -34,6 +34,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.FilterQuality
 import com.example.ui.components.AppInfo
 import com.example.ui.browser.SimpleFinWebContent
+import com.example.ui.browser.SecureWebViewClient
+import com.example.ui.browser.createSecureWebView
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Refresh
@@ -130,6 +135,13 @@ fun AddAccountSheet(
   isSyncing: Boolean,
   onDismiss: () -> Unit,
   onLaunchPlaidLink: (PlaidProductFocus) -> Unit,
+  onStartHostedPlaid: (
+    focus: PlaidProductFocus,
+    onReady: (String) -> Unit,
+    onUnavailable: () -> Unit,
+    onFinished: () -> Unit,
+  ) -> Unit,
+  onCancelHostedPlaid: () -> Unit,
   onConnectSimpleFin: (String) -> Unit,
   onOpenManualBrowser: () -> Unit,
   onSaveManualAccount: (
@@ -143,6 +155,19 @@ fun AddAccountSheet(
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   var page by remember { mutableStateOf(ConnectPage.CHOOSER) }
   var simpleFinWebView by remember { mutableStateOf<android.webkit.WebView?>(null) }
+  var plaidWebView by remember { mutableStateOf<android.webkit.WebView?>(null) }
+  // Plaid Hosted Link: null = pick products, "" = starting, otherwise the URL being shown.
+  var plaidHostedUrl by remember { mutableStateOf<String?>(null) }
+  var plaidFocus by remember { mutableStateOf(PlaidProductFocus.ALL) }
+  val webPage =
+    page == ConnectPage.SIMPLEFIN || (page == ConnectPage.PLAID && !plaidHostedUrl.isNullOrEmpty())
+
+  DisposableEffect(Unit) { onDispose { onCancelHostedPlaid() } }
+
+  fun leavePlaidWeb() {
+    onCancelHostedPlaid()
+    plaidHostedUrl = null
+  }
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
@@ -152,8 +177,9 @@ fun AddAccountSheet(
     Column(
       modifier =
         Modifier.fillMaxWidth()
+          .windowInsetsPadding(WindowInsets.navigationBars)
           .imePadding()
-          .verticalScroll(rememberScrollState(), enabled = page != ConnectPage.SIMPLEFIN)
+          .verticalScroll(rememberScrollState(), enabled = !webPage)
           .padding(horizontal = 24.dp)
           .padding(bottom = 28.dp)
     ) {
@@ -161,9 +187,12 @@ fun AddAccountSheet(
         if (page != ConnectPage.CHOOSER) {
           IconButton(
             onClick = {
-              val web = simpleFinWebView
-              if (page == ConnectPage.SIMPLEFIN && web != null && web.canGoBack()) web.goBack()
-              else page = ConnectPage.CHOOSER
+              val web = if (page == ConnectPage.SIMPLEFIN) simpleFinWebView else plaidWebView
+              when {
+                webPage && web != null && web.canGoBack() -> web.goBack()
+                page == ConnectPage.PLAID && plaidHostedUrl != null -> leavePlaidWeb()
+                else -> page = ConnectPage.CHOOSER
+              }
             },
             modifier = Modifier.testTag("connect_back"),
           ) {
@@ -175,8 +204,12 @@ fun AddAccountSheet(
           style = MaterialTheme.typography.headlineSmall,
           modifier = Modifier.weight(1f),
         )
-        if (page == ConnectPage.SIMPLEFIN) {
-          IconButton(onClick = { simpleFinWebView?.reload() }) {
+        if (webPage) {
+          IconButton(
+            onClick = {
+              (if (page == ConnectPage.SIMPLEFIN) simpleFinWebView else plaidWebView)?.reload()
+            }
+          ) {
             Icon(Icons.Rounded.Refresh, contentDescription = "Reload")
           }
         }
@@ -221,14 +254,38 @@ fun AddAccountSheet(
           }
         }
         ConnectPage.PLAID -> {
-          PlaidConnectContent(
-            isPlaidConfigured = isPlaidConfigured,
-            isSyncing = isSyncing,
-            onLaunchPlaidLink = { focus ->
-              onDismiss()
-              onLaunchPlaidLink(focus)
-            },
-          )
+          val hostedUrl = plaidHostedUrl
+          if (hostedUrl == null || hostedUrl.isEmpty()) {
+            PlaidConnectContent(
+              isPlaidConfigured = isPlaidConfigured,
+              isSyncing = isSyncing || hostedUrl != null,
+              onLaunchPlaidLink = { focus ->
+                plaidFocus = focus
+                plaidHostedUrl = ""
+                // Show Plaid inside the sheet; if Hosted Link isn't available, use the native SDK.
+                onStartHostedPlaid(
+                  focus,
+                  { url -> plaidHostedUrl = url },
+                  {
+                    plaidHostedUrl = null
+                    onDismiss()
+                    onLaunchPlaidLink(focus)
+                  },
+                  { onDismiss() },
+                )
+              },
+            )
+          } else {
+            PlaidHostedContent(
+              url = hostedUrl,
+              webViewHolder = { plaidWebView = it },
+              onUseFullScreen = {
+                leavePlaidWeb()
+                onDismiss()
+                onLaunchPlaidLink(plaidFocus)
+              },
+            )
+          }
         }
         ConnectPage.SIMPLEFIN -> {
           SimpleFinWebContent(
@@ -244,6 +301,40 @@ fun AddAccountSheet(
           ManualInstitutionContent(onSaveAccount = onSaveManualAccount)
         }
       }
+    }
+  }
+}
+
+/** Plaid's Hosted Link page inside the sheet, with a way out to the native full-screen Link. */
+@Composable
+private fun PlaidHostedContent(
+  url: String,
+  webViewHolder: (android.webkit.WebView?) -> Unit,
+  onUseFullScreen: () -> Unit,
+) {
+  var loading by remember { mutableStateOf(true) }
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    if (loading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+    AndroidView(
+      modifier = Modifier.fillMaxWidth().height(520.dp).testTag("plaid_webview"),
+      factory = { ctx ->
+        createSecureWebView(ctx).apply {
+          webViewClient =
+            SecureWebViewClient(
+              onPageStarted = { loading = true },
+              onPageFinished = { _, _ -> loading = false },
+            )
+          loadUrl(url)
+          webViewHolder(this)
+        }
+      },
+      onRelease = {
+        webViewHolder(null)
+        it.destroy()
+      },
+    )
+    TextButton(onClick = onUseFullScreen, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+      Text("Having trouble? Use full-screen Plaid")
     }
   }
 }
@@ -650,6 +741,7 @@ fun EditAccountSheet(
     Column(
       modifier =
         Modifier.fillMaxWidth()
+          .windowInsetsPadding(WindowInsets.navigationBars)
           .imePadding()
           .verticalScroll(rememberScrollState())
           .padding(horizontal = 24.dp)

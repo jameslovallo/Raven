@@ -21,6 +21,7 @@ import com.example.data.model.groupAccountsByCategory
 import com.example.data.model.visibleOnly
 import com.example.data.repository.RavenRepository
 import com.example.data.sync.GoogleDriveAppDataSyncManager
+import com.example.data.sync.HostedLinkOutcome
 import com.example.data.sync.PlaidProductFocus
 import com.example.reminders.PaymentReminders
 import com.example.ui.browser.ManualCapture
@@ -33,6 +34,8 @@ import com.example.ui.components.launchApp
 import com.google.android.gms.auth.api.identity.AuthorizationResult
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -67,6 +70,9 @@ data class RavenUiState(
   val savedPassphraseHint: String = "",
   val linkedApps: Map<String, String> = emptyMap(),
 )
+
+private const val HOSTED_LINK_POLL_MS = 2_000L
+private const val HOSTED_LINK_TIMEOUT_MS = 30 * 60 * 1_000L
 
 /** Request to show the manual-account browser. [accountId] null = set up a new manual account. */
 data class ManualBrowserRequest(val accountId: String?)
@@ -435,6 +441,67 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
       repository.savePayload(updated, connectionsFlow.value)
       changed?.let { PaymentReminders.schedule(getApplication(), it) }
     }
+  }
+
+  private var hostedPlaidJob: Job? = null
+
+  /**
+   * Starts Plaid Hosted Link so it can be shown inside the connect sheet. [onReady] receives the URL
+   * to load; completion is detected by polling /link/token/get, after which the public token is
+   * exchanged exactly like the SDK flow and [onFinished] closes the sheet. If Plaid doesn't return a
+   * hosted URL (or the call fails) [onUnavailable] is called so the UI can use the native Link SDK.
+   */
+  fun startHostedPlaidLink(
+    focus: PlaidProductFocus,
+    onReady: (String) -> Unit,
+    onUnavailable: () -> Unit,
+    onFinished: () -> Unit,
+  ) {
+    hostedPlaidJob?.cancel()
+    hostedPlaidJob =
+      viewModelScope.launch {
+        val session = repository.plaidClient.createHostedLink(focus).getOrNull()
+        if (session == null) {
+          onUnavailable()
+          return@launch
+        }
+        onReady(session.url)
+        var failures = 0
+        val deadline = System.currentTimeMillis() + HOSTED_LINK_TIMEOUT_MS
+        while (System.currentTimeMillis() < deadline) {
+          delay(HOSTED_LINK_POLL_MS)
+          val outcome = repository.plaidClient.getHostedLinkOutcome(session.linkToken)
+          outcome
+            .onSuccess { result ->
+              failures = 0
+              when (result) {
+                is HostedLinkOutcome.Success -> {
+                  onFinished()
+                  onPlaidLinkSuccess(result.publicToken, result.institutionId, result.institutionName)
+                  return@launch
+                }
+                HostedLinkOutcome.Exited -> {
+                  statusFlow.value = "Plaid closed without linking an account"
+                  onFinished()
+                  return@launch
+                }
+                HostedLinkOutcome.Pending -> Unit
+              }
+            }
+            .onFailure {
+              if (++failures >= 10) {
+                errorFlow.value = "Couldn't check the Plaid session. Try again."
+                onFinished()
+                return@launch
+              }
+            }
+        }
+      }
+  }
+
+  fun cancelHostedPlaidLink() {
+    hostedPlaidJob?.cancel()
+    hostedPlaidJob = null
   }
 
   fun launchPlaidLink(focus: PlaidProductFocus) {

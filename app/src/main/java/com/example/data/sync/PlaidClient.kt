@@ -41,6 +41,9 @@ interface PlaidRetrofitService {
   @POST("link/token/create")
   suspend fun createLinkToken(@Body request: PlaidLinkTokenRequest): PlaidLinkTokenResponse
 
+  @POST("link/token/get")
+  suspend fun getLinkToken(@Body request: PlaidLinkTokenGetRequest): PlaidLinkTokenGetResponse
+
   @POST("item/public_token/exchange")
   suspend fun exchangePublicToken(@Body request: PlaidExchangeRequest): PlaidExchangeResponse
 
@@ -67,10 +70,98 @@ data class PlaidLinkTokenRequest(
   @Json(name = "user") val user: PlaidUser = PlaidUser("raven-primary-user"),
   @Json(name = "products") val products: List<String>,
   @Json(name = "optional_products") val optionalProducts: List<String>,
-  @Json(name = "android_package_name") val androidPackageName: String,
+  @Json(name = "android_package_name") val androidPackageName: String? = null,
+  /** Present only for Hosted Link; asks Plaid to also return `hosted_link_url`. */
+  @Json(name = "hosted_link") val hostedLink: PlaidHostedLinkOptions? = null,
 )
 
-data class PlaidLinkTokenResponse(@Json(name = "link_token") val linkToken: String)
+/** `hosted_link` options. Empty is valid; the session result is read with /link/token/get. */
+class PlaidHostedLinkOptions
+
+data class PlaidLinkTokenResponse(
+  @Json(name = "link_token") val linkToken: String,
+  @Json(name = "hosted_link_url") val hostedLinkUrl: String? = null,
+)
+
+data class PlaidLinkTokenGetRequest(
+  @Json(name = "client_id") val clientId: String,
+  @Json(name = "secret") val secret: String,
+  @Json(name = "link_token") val linkToken: String,
+)
+
+data class PlaidLinkInstitutionDto(
+  @Json(name = "institution_id") val institutionId: String? = null,
+  @Json(name = "name") val name: String? = null,
+)
+
+data class PlaidItemAddResultDto(
+  @Json(name = "public_token") val publicToken: String? = null,
+  @Json(name = "institution") val institution: PlaidLinkInstitutionDto? = null,
+)
+
+data class PlaidLinkResultsDto(
+  @Json(name = "item_add_results") val itemAddResults: List<PlaidItemAddResultDto>? = null,
+)
+
+data class PlaidOnSuccessMetadataDto(
+  @Json(name = "institution") val institution: PlaidLinkInstitutionDto? = null,
+)
+
+data class PlaidOnSuccessDto(
+  @Json(name = "public_token") val publicToken: String? = null,
+  @Json(name = "metadata") val metadata: PlaidOnSuccessMetadataDto? = null,
+)
+
+data class PlaidLinkSessionDto(
+  @Json(name = "link_session_id") val linkSessionId: String? = null,
+  @Json(name = "finished_at") val finishedAt: String? = null,
+  @Json(name = "results") val results: PlaidLinkResultsDto? = null,
+  @Json(name = "on_success") val onSuccess: PlaidOnSuccessDto? = null,
+  @Json(name = "exit_reason") val exitReason: String? = null,
+)
+
+data class PlaidLinkTokenGetResponse(
+  @Json(name = "link_sessions") val linkSessions: List<PlaidLinkSessionDto>? = null
+)
+
+/** A Hosted Link session: open [url] in a browser view, then poll with [linkToken]. */
+data class PlaidHostedSession(val linkToken: String, val url: String)
+
+/** What /link/token/get says about a Hosted Link session. */
+sealed interface HostedLinkOutcome {
+  data object Pending : HostedLinkOutcome
+
+  data class Success(
+    val publicToken: String,
+    val institutionId: String?,
+    val institutionName: String?,
+  ) : HostedLinkOutcome
+
+  /** The session ended without linking an account (user closed Link or it errored). */
+  data object Exited : HostedLinkOutcome
+}
+
+/** Interprets /link/token/get. Prefers `results.item_add_results`, falls back to `on_success`. */
+fun parseHostedLinkOutcome(response: PlaidLinkTokenGetResponse): HostedLinkOutcome {
+  val sessions = response.linkSessions.orEmpty()
+  for (session in sessions) {
+    val fromResults = session.results?.itemAddResults?.firstOrNull { !it.publicToken.isNullOrBlank() }
+    if (fromResults != null) {
+      return HostedLinkOutcome.Success(
+        publicToken = fromResults.publicToken!!,
+        institutionId = fromResults.institution?.institutionId,
+        institutionName = fromResults.institution?.name,
+      )
+    }
+    val legacy = session.onSuccess?.publicToken?.takeIf { it.isNotBlank() }
+    if (legacy != null) {
+      val inst = session.onSuccess.metadata?.institution
+      return HostedLinkOutcome.Success(legacy, inst?.institutionId, inst?.name)
+    }
+  }
+  return if (sessions.any { !it.finishedAt.isNullOrBlank() }) HostedLinkOutcome.Exited
+  else HostedLinkOutcome.Pending
+}
 
 data class PlaidExchangeRequest(
   @Json(name = "client_id") val clientId: String,
@@ -205,6 +296,36 @@ class PlaidClient(
         )
         .linkToken
     }
+
+  /**
+   * Creates a Hosted Link session. Fails when Plaid does not return `hosted_link_url` so callers
+   * can fall back to the native Link SDK.
+   */
+  suspend fun createHostedLink(
+    focus: PlaidProductFocus = PlaidProductFocus.ALL
+  ): Result<PlaidHostedSession> = runCatching {
+    requireConfigured()
+    val response =
+      api.createLinkToken(
+        PlaidLinkTokenRequest(
+          clientId = clientId,
+          secret = secret,
+          products = focus.products,
+          optionalProducts = focus.optionalProducts,
+          hostedLink = PlaidHostedLinkOptions(),
+        )
+      )
+    val url = response.hostedLinkUrl?.takeIf { it.startsWith("https://") }
+      ?: throw IllegalStateException("Plaid did not return a Hosted Link URL")
+    PlaidHostedSession(linkToken = response.linkToken, url = url)
+  }
+
+  suspend fun getHostedLinkOutcome(linkToken: String): Result<HostedLinkOutcome> = runCatching {
+    requireConfigured()
+    parseHostedLinkOutcome(
+      api.getLinkToken(PlaidLinkTokenGetRequest(clientId, secret, linkToken))
+    )
+  }
 
   suspend fun exchangePublicToken(publicToken: String): Result<PlaidExchangeResponse> =
     runCatching {

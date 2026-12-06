@@ -7,6 +7,7 @@ import android.os.Looper
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -64,8 +65,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.example.data.manual.BalanceLocator
 import com.example.data.manual.BalanceLocatorBuilder
 import com.example.data.manual.CapturedElement
@@ -217,98 +216,100 @@ fun ManualBrowserScreen(
     }
   }
 
-  Dialog(
-    onDismissRequest = onClose,
-    properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-  ) {
-    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-      Column(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-        Row(
-          modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          IconButton(onClick = onClose, modifier = Modifier.testTag("browser_close")) {
-            Icon(Icons.Rounded.Close, contentDescription = "Close")
-          }
-          IconButton(onClick = { webView?.goBack() }, enabled = canGoBack) {
-            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-          }
-          IconButton(onClick = { webView?.goForward() }, enabled = canGoForward) {
-            Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "Forward")
-          }
-          IconButton(onClick = { webView?.reload() }) {
-            Icon(Icons.Rounded.Refresh, contentDescription = "Reload")
-          }
-          Spacer(modifier = Modifier.weight(1f))
-          FilledIconToggleButton(
-            checked = wandArmed,
-            onCheckedChange = { armed ->
-              wandArmed = armed
-              awaitingCopy = armed
-              if (armed) webView?.evaluateJavascript(ManualBrowserScripts.CAPTURE, null)
-            },
-            modifier = Modifier.testTag("browser_magic_wand"),
-          ) {
-            Icon(Icons.Rounded.AutoFixHigh, contentDescription = "Capture balance")
-          }
+  // Drawn in the activity window (not a Dialog) so the edge-to-edge window insets are reported
+  // correctly: the top bar sits below the status bar, the page ends above the navigation bar, and the
+  // IME is accounted for. System bar icon colours follow the app theme, same as the dashboard.
+  BackHandler {
+    val view = webView
+    if (view != null && view.canGoBack()) view.goBack() else onClose()
+  }
+  Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+    Column(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+      Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        IconButton(onClick = onClose, modifier = Modifier.testTag("browser_close")) {
+          Icon(Icons.Rounded.Close, contentDescription = "Close")
         }
-        OutlinedTextField(
-          value = urlField,
-          onValueChange = { urlField = it },
-          placeholder = { Text("Enter website, e.g. mybank.com") },
-          singleLine = true,
-          shape = RoundedCornerShape(16.dp),
-          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-          keyboardActions =
-            KeyboardActions(onGo = { normalizeTypedUrl(urlField)?.let { webView?.loadUrl(it) } }),
-          modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).testTag("browser_url_bar"),
-        )
-        if (isLoading) {
-          LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+        IconButton(onClick = { webView?.goBack() }, enabled = canGoBack) {
+          Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
         }
-        BrowserHint(
-          text =
-            when {
-              wandArmed -> "Select your balance on the page and copy it."
-              detectedCents != null ->
-                "Balance updated: ${formatCurrencyCents(detectedCents!!)}"
-              account != null && startUrl.isNullOrBlank() ->
-                "Enter the website for ${account.accountLabel.ifBlank { account.institutionName }}, log in, then tap the wand and copy your balance."
-              account != null && locator == null ->
-                "Log in, then tap the wand and copy your balance so Raven can read it next time."
-              account != null -> "Log in if needed. Raven will read your balance automatically."
-              else -> "Go to your account's website and log in, then tap the wand and copy your balance."
-            },
-          success = detectedCents != null && !wandArmed,
-        )
-        AndroidView(
-          modifier = Modifier.fillMaxWidth().weight(1f),
-          factory = { ctx ->
-            createSecureWebView(ctx).apply {
-              addJavascriptInterface(bridge, ManualBrowserScripts.BRIDGE_NAME)
-              webViewClient =
-                SecureWebViewClient(
-                  onPageStarted = { url ->
-                    isLoading = true
-                    urlField = url
-                  },
-                  onPageFinished = { view, url ->
-                    isLoading = false
-                    urlField = url
-                    canGoBack = view.canGoBack()
-                    canGoForward = view.canGoForward()
-                    if (currentWandArmed) view.evaluateJavascript(ManualBrowserScripts.CAPTURE, null)
-                    if (locator != null && (locator.selectors.isNotEmpty() || locator.labelText != null)) {
-                      view.evaluateJavascript(ManualBrowserScripts.locate(locator.toJson()), null)
-                    }
-                  },
-                )
-              startUrl?.takeIf { isAllowedWebUrl(it) }?.let { loadUrl(it) }
-              webView = this
-            }
+        IconButton(onClick = { webView?.goForward() }, enabled = canGoForward) {
+          Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "Forward")
+        }
+        IconButton(onClick = { webView?.reload() }) {
+          Icon(Icons.Rounded.Refresh, contentDescription = "Reload")
+        }
+        Spacer(modifier = Modifier.weight(1f))
+        FilledIconToggleButton(
+          checked = wandArmed,
+          onCheckedChange = { armed ->
+            wandArmed = armed
+            awaitingCopy = armed
+            if (armed) webView?.evaluateJavascript(ManualBrowserScripts.CAPTURE, null)
           },
-        )
+          modifier = Modifier.testTag("browser_magic_wand"),
+        ) {
+          Icon(Icons.Rounded.AutoFixHigh, contentDescription = "Capture balance")
+        }
       }
+      OutlinedTextField(
+        value = urlField,
+        onValueChange = { urlField = it },
+        placeholder = { Text("Enter website, e.g. mybank.com") },
+        singleLine = true,
+        shape = RoundedCornerShape(16.dp),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+        keyboardActions =
+          KeyboardActions(onGo = { normalizeTypedUrl(urlField)?.let { webView?.loadUrl(it) } }),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).testTag("browser_url_bar"),
+      )
+      if (isLoading) {
+        LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+      }
+      BrowserHint(
+        text =
+          when {
+            wandArmed -> "Select your balance on the page and copy it."
+            detectedCents != null ->
+              "Balance updated: ${formatCurrencyCents(detectedCents!!)}"
+            account != null && startUrl.isNullOrBlank() ->
+              "Enter the website for ${account.accountLabel.ifBlank { account.institutionName }}, log in, then tap the wand and copy your balance."
+            account != null && locator == null ->
+              "Log in, then tap the wand and copy your balance so Raven can read it next time."
+            account != null -> "Log in if needed. Raven will read your balance automatically."
+            else -> "Go to your account's website and log in, then tap the wand and copy your balance."
+          },
+        success = detectedCents != null && !wandArmed,
+      )
+      AndroidView(
+        modifier = Modifier.fillMaxWidth().weight(1f),
+        factory = { ctx ->
+          createSecureWebView(ctx).apply {
+            addJavascriptInterface(bridge, ManualBrowserScripts.BRIDGE_NAME)
+            webViewClient =
+              SecureWebViewClient(
+                onPageStarted = { url ->
+                  isLoading = true
+                  urlField = url
+                },
+                onPageFinished = { view, url ->
+                  isLoading = false
+                  urlField = url
+                  canGoBack = view.canGoBack()
+                  canGoForward = view.canGoForward()
+                  if (currentWandArmed) view.evaluateJavascript(ManualBrowserScripts.CAPTURE, null)
+                  if (locator != null && (locator.selectors.isNotEmpty() || locator.labelText != null)) {
+                    view.evaluateJavascript(ManualBrowserScripts.locate(locator.toJson()), null)
+                  }
+                },
+              )
+            startUrl?.takeIf { isAllowedWebUrl(it) }?.let { loadUrl(it) }
+            webView = this
+          }
+        },
+      )
     }
   }
 

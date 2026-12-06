@@ -9,7 +9,10 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Modifier
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -111,43 +114,46 @@ class MainActivity : ComponentActivity() {
           }
         }
 
-        DashboardScreen(
-          uiState = uiState,
-          onSelectSection = viewModel::selectSection,
-          onLaunchPlaidLink = viewModel::launchPlaidLink,
-          onConnectSimpleFin = viewModel::connectSimpleFin,
-          onRefreshLiveBalances = viewModel::refreshLiveBalances,
-          onAddManualAccount = viewModel::addManualAccount,
-          onUpdateAccount = viewModel::updateAccount,
-          onRenameAccount = viewModel::renameAccount,
-          onSetAccountHidden = viewModel::setAccountHidden,
-          onPickLocalFolder = { folderPickerLauncher.launch(null) },
-          onUnlinkLocalFolder = viewModel::disconnectLocalFolder,
-          onPushLocal = viewModel::pushLocalEncryptedYaml,
-          onPullLocal = viewModel::pullLocalEncryptedYaml,
-          onDriveSync = viewModel::startDriveSync,
-          onClearMessages = viewModel::clearMessages,
-          onHandleInstitutionClick = { ids, name, domain, cb ->
-            viewModel.handleInstitutionClick(context, ids, name, domain, cb)
-          },
-          onLinkApp = { ids, pkg, launch ->
-            viewModel.linkAppToAccounts(ids, pkg, context, launch)
-          },
-          onClearLinkedApp = viewModel::clearLinkedApps,
-          onLoadInstalledApps = { cb -> viewModel.loadInstalledApps(context, cb) },
-          onOpenManualBrowser = viewModel::openManualBrowser,
-          onSaveManualSettings = viewModel::updateManualAccountSettings,
-        )
-
-        manualBrowserRequest?.takeIf { !uiState.isLoading }?.let { request ->
-          val account = request.accountId?.let { id -> uiState.accounts.firstOrNull { it.id == id } }
-          ManualBrowserScreen(
-            account = account,
-            manualAccounts = uiState.accounts.filter { it.provider == SyncProvider.MANUAL },
-            onClose = viewModel::closeManualBrowser,
-            onCaptured = viewModel::saveManualCapture,
-            onBalanceDetected = viewModel::applyDetectedBalance,
+        Box(modifier = Modifier.fillMaxSize()) {
+          DashboardScreen(
+            uiState = uiState,
+            onSelectSection = viewModel::selectSection,
+            onLaunchPlaidLink = viewModel::launchPlaidLink,
+            onStartHostedPlaid = viewModel::startHostedPlaidLink,
+            onCancelHostedPlaid = viewModel::cancelHostedPlaidLink,
+            onConnectSimpleFin = viewModel::connectSimpleFin,
+            onRefreshLiveBalances = viewModel::refreshLiveBalances,
+            onAddManualAccount = viewModel::addManualAccount,
+            onUpdateAccount = viewModel::updateAccount,
+            onRenameAccount = viewModel::renameAccount,
+            onSetAccountHidden = viewModel::setAccountHidden,
+            onPickLocalFolder = { folderPickerLauncher.launch(null) },
+            onUnlinkLocalFolder = viewModel::disconnectLocalFolder,
+            onPushLocal = viewModel::pushLocalEncryptedYaml,
+            onPullLocal = viewModel::pullLocalEncryptedYaml,
+            onDriveSync = viewModel::startDriveSync,
+            onClearMessages = viewModel::clearMessages,
+            onHandleInstitutionClick = { ids, name, domain, cb ->
+              viewModel.handleInstitutionClick(context, ids, name, domain, cb)
+            },
+            onLinkApp = { ids, pkg, launch ->
+              viewModel.linkAppToAccounts(ids, pkg, context, launch)
+            },
+            onClearLinkedApp = viewModel::clearLinkedApps,
+            onLoadInstalledApps = { cb -> viewModel.loadInstalledApps(context, cb) },
+            onOpenManualBrowser = viewModel::openManualBrowser,
+            onSaveManualSettings = viewModel::updateManualAccountSettings,
           )
+          manualBrowserRequest?.takeIf { !uiState.isLoading }?.let { request ->
+            val account = request.accountId?.let { id -> uiState.accounts.firstOrNull { it.id == id } }
+            ManualBrowserScreen(
+              account = account,
+              manualAccounts = uiState.accounts.filter { it.provider == SyncProvider.MANUAL },
+              onClose = viewModel::closeManualBrowser,
+              onCaptured = viewModel::saveManualCapture,
+              onBalanceDetected = viewModel::applyDetectedBalance,
+            )
+          }
         }
       }
     }

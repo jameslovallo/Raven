@@ -129,6 +129,13 @@ fun DashboardScreen(
   uiState: RavenUiState,
   onSelectSection: (DashboardSection) -> Unit,
   onLaunchPlaidLink: (PlaidProductFocus) -> Unit,
+  onStartHostedPlaid: (
+    focus: PlaidProductFocus,
+    onReady: (String) -> Unit,
+    onUnavailable: () -> Unit,
+    onFinished: () -> Unit,
+  ) -> Unit,
+  onCancelHostedPlaid: () -> Unit,
   onConnectSimpleFin: (String) -> Unit,
   onRefreshLiveBalances: () -> Unit,
   onAddManualAccount: (
@@ -322,6 +329,8 @@ fun DashboardScreen(
       isSyncing = uiState.isSyncing,
       onDismiss = { showAddSheet = false },
       onLaunchPlaidLink = onLaunchPlaidLink,
+      onStartHostedPlaid = onStartHostedPlaid,
+      onCancelHostedPlaid = onCancelHostedPlaid,
       onConnectSimpleFin = onConnectSimpleFin,
       onOpenManualBrowser = { onOpenManualBrowser(null) },
       onSaveManualAccount = { instId, instName, label, category, balanceCents ->
