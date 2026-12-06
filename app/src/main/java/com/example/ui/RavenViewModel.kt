@@ -22,6 +22,9 @@ import com.example.data.model.visibleOnly
 import com.example.data.repository.RavenRepository
 import com.example.data.sync.GoogleDriveAppDataSyncManager
 import com.example.data.sync.PlaidProductFocus
+import com.example.reminders.PaymentReminders
+import com.example.ui.browser.ManualCapture
+import com.example.ui.browser.ManualCaptureTarget
 import com.example.ui.components.AppInfo
 import com.example.ui.components.NO_LINKED_APP
 import com.example.ui.components.getInstalledLauncherApps
@@ -65,6 +68,9 @@ data class RavenUiState(
   val linkedApps: Map<String, String> = emptyMap(),
 )
 
+/** Request to show the manual-account browser. [accountId] null = set up a new manual account. */
+data class ManualBrowserRequest(val accountId: String?)
+
 class RavenViewModel(application: Application) : AndroidViewModel(application) {
 
   private val repository = RavenRepository(application.applicationContext)
@@ -80,6 +86,10 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
   private val plaidLinkTokenFlow = MutableStateFlow<String?>(null)
   private val passphraseHintFlow = MutableStateFlow("")
   private val selectedSectionFlow = MutableStateFlow(DashboardSection.BANKING)
+  private val manualBrowserFlow = MutableStateFlow<ManualBrowserRequest?>(null)
+
+  /** The manual-account browser to show, if any. */
+  val manualBrowserRequest: StateFlow<ManualBrowserRequest?> = manualBrowserFlow
 
   private var pendingDriveAction: PendingDriveAction = PendingDriveAction.CONNECT_ONLY
   private var pendingDrivePassphrase: String = ""
@@ -225,6 +235,7 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
       connectionsFlow.value = payload.connections
       passphraseHintFlow.value = savedPass
       loadingFlow.value = false
+      PaymentReminders.syncAll(getApplication(), payload.accounts)
     }
   }
 
@@ -324,6 +335,105 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
         }
       accountsFlow.value = updated
       repository.savePayload(updated, connectionsFlow.value)
+    }
+  }
+
+  fun openManualBrowser(accountId: String?) {
+    manualBrowserFlow.value = ManualBrowserRequest(accountId)
+  }
+
+  fun closeManualBrowser() {
+    manualBrowserFlow.value = null
+  }
+
+  /** Saves a balance captured with the magic wand, creating a manual account or updating one. */
+  fun saveManualCapture(capture: ManualCapture) {
+    viewModelScope.launch {
+      val now = System.currentTimeMillis()
+      val locatorJson = capture.locator?.toJson()
+      val updated =
+        when (val target = capture.target) {
+          is ManualCaptureTarget.Existing ->
+            accountsFlow.value.map { item ->
+              if (item.id == target.accountId) {
+                item.copy(
+                  balanceCents = kotlin.math.abs(capture.balanceCents),
+                  updatedAtEpochMs = now,
+                  manualSourceUrl = capture.pageUrl,
+                  balanceLocator = locatorJson ?: item.balanceLocator,
+                )
+              } else {
+                item
+              }
+            }
+          is ManualCaptureTarget.NewAccount -> {
+            val brand = InstitutionCatalog.matchByInstitutionName(target.institutionName)
+            accountsFlow.value +
+              AccountItem(
+                id = UUID.randomUUID().toString(),
+                institutionId = brand?.id ?: "custom",
+                institutionName = brand?.name ?: target.institutionName.ifBlank { "Institution" },
+                accountLabel = target.accountLabel,
+                category = target.category,
+                balanceCents = kotlin.math.abs(capture.balanceCents),
+                updatedAtEpochMs = now,
+                provider = SyncProvider.MANUAL,
+                manualSourceUrl = capture.pageUrl,
+                balanceLocator = locatorJson,
+              )
+          }
+        }
+      accountsFlow.value = updated
+      repository.savePayload(updated, connectionsFlow.value)
+      statusFlow.value = "Balance saved"
+    }
+  }
+
+  /** Balance read automatically from a manual account's website. */
+  fun applyDetectedBalance(accountId: String, cents: Long) {
+    val current = accountsFlow.value.firstOrNull { it.id == accountId } ?: return
+    val newCents = kotlin.math.abs(cents)
+    viewModelScope.launch {
+      val updated =
+        accountsFlow.value.map { item ->
+          if (item.id == accountId) {
+            item.copy(balanceCents = newCents, updatedAtEpochMs = System.currentTimeMillis())
+          } else {
+            item
+          }
+        }
+      accountsFlow.value = updated
+      repository.savePayload(updated, connectionsFlow.value)
+      if (current.balanceCents != newCents) statusFlow.value = "Balance updated"
+    }
+  }
+
+  /** Website, payment-day reminder, and (optionally) forgetting the saved balance location. */
+  fun updateManualAccountSettings(
+    accountId: String,
+    websiteUrl: String?,
+    paymentDayOfMonth: Int?,
+    resetBalanceLocation: Boolean = false,
+  ) {
+    viewModelScope.launch {
+      var changed: AccountItem? = null
+      val updated =
+        accountsFlow.value.map { item ->
+          if (item.id == accountId) {
+            item
+              .copy(
+                manualSourceUrl = websiteUrl?.trim()?.takeIf { it.isNotEmpty() },
+                paymentDayOfMonth = paymentDayOfMonth?.takeIf { it in 1..31 },
+                balanceLocator = if (resetBalanceLocation) null else item.balanceLocator,
+              )
+              .also { changed = it }
+          } else {
+            item
+          }
+        }
+      accountsFlow.value = updated
+      repository.savePayload(updated, connectionsFlow.value)
+      changed?.let { PaymentReminders.schedule(getApplication(), it) }
     }
   }
 

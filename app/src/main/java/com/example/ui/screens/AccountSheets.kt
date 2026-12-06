@@ -1,5 +1,12 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import com.example.reminders.PaymentReminders
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
@@ -26,6 +33,10 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.FilterQuality
 import com.example.ui.components.AppInfo
+import com.example.ui.browser.SimpleFinWebContent
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Refresh
 import com.example.ui.components.rememberDrawableBitmap
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -101,12 +112,17 @@ import java.text.DateFormat
 import java.util.Date
 import kotlin.math.roundToLong
 
-private enum class AddSourceTab(val label: String) {
+private enum class ConnectPage(val title: String) {
+  CHOOSER("Connect account"),
   PLAID("Plaid"),
   SIMPLEFIN("SimpleFIN"),
-  MANUAL("Manual"),
+  MANUAL_FORM("Manual balance"),
 }
 
+/**
+ * Connect-account sheet: three choices. Plaid and SimpleFIN complete inside the sheet (Plaid hands off
+ * to its own Link screen) and sync automatically; Manual opens the in-app browser.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddAccountSheet(
@@ -115,6 +131,7 @@ fun AddAccountSheet(
   onDismiss: () -> Unit,
   onLaunchPlaidLink: (PlaidProductFocus) -> Unit,
   onConnectSimpleFin: (String) -> Unit,
+  onOpenManualBrowser: () -> Unit,
   onSaveManualAccount: (
     institutionId: String,
     institutionName: String,
@@ -124,7 +141,8 @@ fun AddAccountSheet(
   ) -> Unit,
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-  var activeTab by remember { mutableStateOf(AddSourceTab.PLAID) }
+  var page by remember { mutableStateOf(ConnectPage.CHOOSER) }
+  var simpleFinWebView by remember { mutableStateOf<android.webkit.WebView?>(null) }
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
@@ -133,28 +151,76 @@ fun AddAccountSheet(
   ) {
     Column(
       modifier =
-        Modifier.fillMaxWidth().imePadding().padding(horizontal = 24.dp).padding(bottom = 28.dp)
+        Modifier.fillMaxWidth()
+          .imePadding()
+          .verticalScroll(rememberScrollState(), enabled = page != ConnectPage.SIMPLEFIN)
+          .padding(horizontal = 24.dp)
+          .padding(bottom = 28.dp)
     ) {
-      Text(text = "Connect account", style = MaterialTheme.typography.headlineSmall)
-      Spacer(modifier = Modifier.height(12.dp))
-
-      SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-        AddSourceTab.entries.forEachIndexed { index, tab ->
-          SegmentedButton(
-            selected = activeTab == tab,
-            onClick = { activeTab = tab },
-            shape = SegmentedButtonDefaults.itemShape(index = index, count = AddSourceTab.entries.size),
-            modifier = Modifier.testTag("add_tab_${tab.name.lowercase()}"),
+      Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        if (page != ConnectPage.CHOOSER) {
+          IconButton(
+            onClick = {
+              val web = simpleFinWebView
+              if (page == ConnectPage.SIMPLEFIN && web != null && web.canGoBack()) web.goBack()
+              else page = ConnectPage.CHOOSER
+            },
+            modifier = Modifier.testTag("connect_back"),
           ) {
-            Text(tab.label)
+            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+          }
+        }
+        Text(
+          text = page.title,
+          style = MaterialTheme.typography.headlineSmall,
+          modifier = Modifier.weight(1f),
+        )
+        if (page == ConnectPage.SIMPLEFIN) {
+          IconButton(onClick = { simpleFinWebView?.reload() }) {
+            Icon(Icons.Rounded.Refresh, contentDescription = "Reload")
+          }
+        }
+        if (page != ConnectPage.CHOOSER) {
+          IconButton(onClick = onDismiss, modifier = Modifier.testTag("connect_close")) {
+            Icon(Icons.Rounded.Close, contentDescription = "Close")
           }
         }
       }
+      Spacer(modifier = Modifier.height(12.dp))
 
-      Spacer(modifier = Modifier.height(16.dp))
-
-      when (activeTab) {
-        AddSourceTab.PLAID -> {
+      when (page) {
+        ConnectPage.CHOOSER -> {
+          Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            ConnectChoiceButton(
+              icon = Icons.Rounded.AccountBalance,
+              title = "Plaid",
+              subtitle = "Banks, cards and loans with live sync",
+              tag = "connect_choice_plaid",
+            ) { page = ConnectPage.PLAID }
+            ConnectChoiceButton(
+              icon = Icons.Rounded.Sync,
+              title = "SimpleFIN",
+              subtitle = "Credit unions, loan servicers and retirement accounts",
+              tag = "connect_choice_simplefin",
+            ) { page = ConnectPage.SIMPLEFIN }
+            ConnectChoiceButton(
+              icon = Icons.Rounded.Language,
+              title = "Manual",
+              subtitle = "Log in on the website and Raven reads your balance",
+              tag = "connect_choice_manual",
+            ) {
+              onDismiss()
+              onOpenManualBrowser()
+            }
+            TextButton(
+              onClick = { page = ConnectPage.MANUAL_FORM },
+              modifier = Modifier.align(Alignment.CenterHorizontally),
+            ) {
+              Text("Add a balance without a website")
+            }
+          }
+        }
+        ConnectPage.PLAID -> {
           PlaidConnectContent(
             isPlaidConfigured = isPlaidConfigured,
             isSyncing = isSyncing,
@@ -164,18 +230,49 @@ fun AddAccountSheet(
             },
           )
         }
-        AddSourceTab.SIMPLEFIN -> {
-          SimpleFinConnectContent(
+        ConnectPage.SIMPLEFIN -> {
+          SimpleFinWebContent(
+            webViewHolder = { simpleFinWebView = it },
             isSyncing = isSyncing,
-            onConnectSimpleFin = { token ->
+            onToken = { token ->
               onConnectSimpleFin(token)
               onDismiss()
             },
           )
         }
-        AddSourceTab.MANUAL -> {
+        ConnectPage.MANUAL_FORM -> {
           ManualInstitutionContent(onSaveAccount = onSaveManualAccount)
         }
+      }
+    }
+  }
+}
+
+@Composable
+private fun ConnectChoiceButton(
+  icon: androidx.compose.ui.graphics.vector.ImageVector,
+  title: String,
+  subtitle: String,
+  tag: String,
+  onClick: () -> Unit,
+) {
+  Surface(
+    onClick = onClick,
+    shape = RoundedCornerShape(20.dp),
+    color = MaterialTheme.colorScheme.surfaceContainerLow,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+    modifier = Modifier.fillMaxWidth().testTag(tag),
+  ) {
+    Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+      Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+      Spacer(modifier = Modifier.width(14.dp))
+      Column(modifier = Modifier.weight(1f)) {
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text(
+          subtitle,
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
       }
     }
   }
@@ -257,63 +354,6 @@ private fun PlaidConnectContent(
       Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(18.dp))
       Spacer(modifier = Modifier.width(8.dp))
       Text("Continue with Plaid")
-    }
-  }
-}
-
-@Composable
-private fun SimpleFinConnectContent(
-  isSyncing: Boolean,
-  onConnectSimpleFin: (String) -> Unit,
-) {
-  var setupToken by remember { mutableStateOf("") }
-
-  Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-    Surface(
-      shape = RoundedCornerShape(20.dp),
-      color = MaterialTheme.colorScheme.surfaceContainerLow,
-      modifier = Modifier.fillMaxWidth(),
-    ) {
-      Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          Icon(
-            imageVector = Icons.Rounded.Sync,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-          )
-          Spacer(modifier = Modifier.width(10.dp))
-          Text(
-            text = "SimpleFIN Bridge (MX Fallback)",
-            style = MaterialTheme.typography.titleMedium,
-          )
-        }
-        Text(
-          text =
-            "Reputable MX-powered open-banking bridge for institutions Plaid doesn't support—including Aidvantage, UAS, Lake Trust, Onity Mortgage, MSUFCU, and Empower.",
-          style = MaterialTheme.typography.bodyMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      }
-    }
-
-    OutlinedTextField(
-      value = setupToken,
-      onValueChange = { setupToken = it },
-      label = { Text("SimpleFIN Setup Token") },
-      placeholder = { Text("Paste Base64 claim token from bridge.simplefin.org") },
-      minLines = 2,
-      maxLines = 4,
-      shape = RoundedCornerShape(16.dp),
-      modifier = Modifier.fillMaxWidth().testTag("simplefin_token_input"),
-    )
-
-    Button(
-      onClick = { onConnectSimpleFin(setupToken) },
-      enabled = !isSyncing && setupToken.isNotBlank(),
-      shape = RoundedCornerShape(18.dp),
-      modifier = Modifier.fillMaxWidth().height(52.dp).testTag("connect_simplefin_button"),
-    ) {
-      Text("Connect via SimpleFIN")
     }
   }
 }
@@ -577,8 +617,24 @@ fun EditAccountSheet(
     balanceCents: Long,
   ) -> Unit,
   onHide: (String) -> Unit,
+  onSaveManualSettings: (
+    accountId: String,
+    websiteUrl: String?,
+    paymentDayOfMonth: Int?,
+    resetBalanceLocation: Boolean,
+  ) -> Unit = { _, _, _, _ -> },
+  onOpenWebsite: (String) -> Unit = {},
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  val isManual = account.provider == SyncProvider.MANUAL
+  val context = LocalContext.current
+  var websiteInput by remember(account.id) { mutableStateOf(account.manualSourceUrl.orEmpty()) }
+  var paymentDayInput by remember(account.id) {
+    mutableStateOf(account.paymentDayOfMonth?.toString().orEmpty())
+  }
+  var resetLocation by remember(account.id) { mutableStateOf(false) }
+  val notificationPermission =
+    rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
   var nameInput by remember(account.id) { mutableStateOf(account.institutionName) }
   var labelInput by remember(account.id) { mutableStateOf(account.accountLabel) }
   var category by remember(account.id) { mutableStateOf(account.category) }
@@ -593,7 +649,11 @@ fun EditAccountSheet(
   ) {
     Column(
       modifier =
-        Modifier.fillMaxWidth().imePadding().padding(horizontal = 24.dp).padding(bottom = 28.dp)
+        Modifier.fillMaxWidth()
+          .imePadding()
+          .verticalScroll(rememberScrollState())
+          .padding(horizontal = 24.dp)
+          .padding(bottom = 28.dp)
     ) {
       Row(verticalAlignment = Alignment.CenterVertically) {
         InstitutionLogo(
@@ -680,14 +740,88 @@ fun EditAccountSheet(
       }
       Spacer(modifier = Modifier.height(18.dp))
 
+      if (isManual) {
+        Text(
+          text = "Website balance",
+          style = MaterialTheme.typography.titleMedium,
+          fontWeight = FontWeight.SemiBold,
+          color = MaterialTheme.colorScheme.primary,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        OutlinedTextField(
+          value = websiteInput,
+          onValueChange = { websiteInput = it },
+          label = { Text("Website") },
+          placeholder = { Text("https://mybank.com") },
+          singleLine = true,
+          shape = RoundedCornerShape(16.dp),
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+          modifier = Modifier.fillMaxWidth().testTag("manual_website_input"),
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        OutlinedTextField(
+          value = paymentDayInput,
+          onValueChange = { input ->
+            if (input.isEmpty() || (input.length <= 2 && input.all { it.isDigit() })) {
+              paymentDayInput = input
+            }
+          },
+          label = { Text("Payment day (1-31)") },
+          supportingText = { Text("Raven reminds you that morning to open the website and update.") },
+          isError = paymentDayInput.isNotEmpty() && paymentDayInput.toIntOrNull() !in 1..31,
+          singleLine = true,
+          shape = RoundedCornerShape(16.dp),
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+          modifier = Modifier.fillMaxWidth().testTag("manual_payment_day_input"),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Text(
+            text =
+              if (account.balanceLocator == null) "Balance location not set. Use the wand in the browser."
+              else "Balance location saved",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+          )
+          if (account.balanceLocator != null) {
+            TextButton(onClick = { resetLocation = !resetLocation }) {
+              Text(if (resetLocation) "Keep" else "Forget")
+            }
+          }
+        }
+        OutlinedButton(
+          onClick = { onOpenWebsite(account.id) },
+          shape = RoundedCornerShape(18.dp),
+          modifier = Modifier.fillMaxWidth().testTag("manual_open_website"),
+        ) {
+          Icon(Icons.Rounded.Language, contentDescription = null, modifier = Modifier.size(18.dp))
+          Spacer(modifier = Modifier.width(8.dp))
+          Text("Open website")
+        }
+        Spacer(modifier = Modifier.height(18.dp))
+      }
+
       val parsed = parseDollarsToCents(balanceInput)
       Button(
         onClick = {
           if (parsed != null) {
+            if (isManual) {
+              val day = paymentDayInput.toIntOrNull()?.takeIf { it in 1..31 }
+              if (
+                day != null &&
+                  Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                  !PaymentReminders.canPostNotifications(context)
+              ) {
+                notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+              }
+              onSaveManualSettings(account.id, websiteInput, day, resetLocation)
+            }
             onUpdate(account.id, nameInput, labelInput, category, parsed)
           }
         },
-        enabled = parsed != null,
+        enabled =
+          parsed != null &&
+            (!isManual || paymentDayInput.isEmpty() || paymentDayInput.toIntOrNull() in 1..31),
         shape = RoundedCornerShape(18.dp),
         modifier = Modifier.fillMaxWidth().height(52.dp).testTag("update_account_button"),
       ) {
@@ -708,6 +842,7 @@ fun SettingsSheet(
   linkedApps: Map<String, String>,
   onChooseLinkedApp: (accountId: String, accountName: String) -> Unit,
   onRenameAccount: (accountId: String, newName: String) -> Unit,
+  onOpenAccountSettings: (AccountItem) -> Unit,
   onSetAccountHidden: (accountId: String, hidden: Boolean) -> Unit,
   onDismiss: () -> Unit,
   onPickLocalFolder: () -> Unit,
@@ -841,7 +976,12 @@ fun SettingsSheet(
                   Box(
                     modifier =
                       Modifier.clip(CircleShape)
-                        .clickable { onChooseLinkedApp(account.id, displayName) }
+                        .clickable {
+                          // Manual accounts have no linked app; their icon opens account settings
+                          // (website, payment-day reminder, balance location).
+                          if (account.provider == SyncProvider.MANUAL) onOpenAccountSettings(account)
+                          else onChooseLinkedApp(account.id, displayName)
+                        }
                         .testTag("settings_account_icon_${account.id}")
                   ) {
                     InstitutionLogo(
@@ -851,7 +991,9 @@ fun SettingsSheet(
                       logoBase64 = account.logoBase64,
                       logoUrl = account.logoUrl,
                       linkedPackageName = linkedPackage,
-                      accessibilityLabel = "Choose app for $displayName",
+                      accessibilityLabel =
+                        if (account.provider == SyncProvider.MANUAL) "Settings for $displayName"
+                        else "Choose app for $displayName",
                     )
                   }
                   Spacer(modifier = Modifier.width(12.dp))

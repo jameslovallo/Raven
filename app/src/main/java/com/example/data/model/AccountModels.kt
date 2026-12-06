@@ -67,6 +67,12 @@ data class AccountItem(
   val logoUrl: String? = null,
   /** Hidden accounts stay in Raven (and keep syncing) but are left out of the overview and totals. */
   val isHidden: Boolean = false,
+  /** Manual accounts: website where the balance is shown (opened in the in-app browser). */
+  val manualSourceUrl: String? = null,
+  /** Manual accounts: JSON [com.example.data.manual.BalanceLocator] for reading the balance. */
+  val balanceLocator: String? = null,
+  /** Manual accounts: day of month (1-31) to be reminded to check the balance, or null. */
+  val paymentDayOfMonth: Int? = null,
 )
 
 data class CategoryGroup(

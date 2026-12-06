@@ -56,6 +56,9 @@ object YamlCryptoEngine {
           "logoBase64" to (account.logoBase64 ?: ""),
           "logoUrl" to (account.logoUrl ?: ""),
           "isHidden" to account.isHidden,
+          "manualSourceUrl" to (account.manualSourceUrl ?: ""),
+          "balanceLocator" to (account.balanceLocator ?: ""),
+          "paymentDayOfMonth" to (account.paymentDayOfMonth ?: 0),
         )
       }
     val connectionMaps =
@@ -135,6 +138,9 @@ object YamlCryptoEngine {
           logoBase64 = logoBase64,
           logoUrl = logoUrl,
           isHidden = entry["isHidden"] as? Boolean ?: false,
+          manualSourceUrl = entry["manualSourceUrl"]?.toString()?.takeIf { it.isNotBlank() },
+          balanceLocator = entry["balanceLocator"]?.toString()?.takeIf { it.isNotBlank() },
+          paymentDayOfMonth = (entry["paymentDayOfMonth"] as? Number)?.toInt()?.takeIf { it in 1..31 },
         )
       }
 
