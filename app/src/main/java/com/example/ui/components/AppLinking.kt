@@ -31,12 +31,13 @@ fun drawableToImageBitmap(drawable: Drawable): ImageBitmap {
 
 fun getInstalledLauncherApps(context: Context): List<AppInfo> {
   val pm = context.packageManager
-  val intent = Intent(Intent.ACTION_MAIN, null).addCategory(Intent.CATEGORY_LAUNCHER)
-  val resolveInfos = pm.queryIntentActivities(intent, 0)
-  return resolveInfos
-    .mapNotNull { resolveInfo ->
-      val pkg = resolveInfo.activityInfo.packageName
-      val appName = resolveInfo.loadLabel(pm)?.toString() ?: pkg
+  val packages = pm.getInstalledPackages(0)
+  return packages
+    .mapNotNull { pkgInfo ->
+      val pkg = pkgInfo.packageName
+      val launchIntent = pm.getLaunchIntentForPackage(pkg) ?: return@mapNotNull null
+      val appInfo = pkgInfo.applicationInfo ?: return@mapNotNull null
+      val appName = pm.getApplicationLabel(appInfo).toString()
       val icon = runCatching { pm.getApplicationIcon(pkg) }.getOrNull() ?: return@mapNotNull null
       AppInfo(packageName = pkg, appName = appName, icon = icon)
     }
