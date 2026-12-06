@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">Raven</string>
+    <string name="cd_raven_logo">Raven</string>
+    <string name="cd_sync_settings">Sync configuration</string>
+    <string name="cd_add_account">Add account</string>
+    <string name="cd_refresh_sync">Sync now</string>
+    <string name="cd_close">Close</string>
+    <string name="total_balance_label">Net balance</string>
+    <string name="empty_title">No accounts yet</string>
+    <string name="empty_subtitle">Add a bank, credit card, or retirement institution, or import an encrypted YAML config.</string>
+    <string name="add_account_action">Add account</string>
+    <string name="import_config_action">Import config</string>
+</resources>

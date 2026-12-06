@@ -1,0 +1,162 @@
+package com.example.data.crypto
+
+import android.util.Base64
+import com.example.data.model.AccountCategory
+import com.example.data.model.AccountItem
+import java.nio.charset.StandardCharsets
+import java.security.SecureRandom
+import javax.crypto.Cipher
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.PBEKeySpec
+import javax.crypto.spec.SecretKeySpec
+import org.yaml.snakeyaml.DumperOptions
+import org.yaml.snakeyaml.LoaderOptions
+import org.yaml.snakeyaml.Yaml
+import org.yaml.snakeyaml.constructor.SafeConstructor
+
+object YamlCryptoEngine {
+  private const val OUTER_FORMAT = "raven-encrypted-yaml-v1"
+  private const val INNER_SCHEMA = "raven-config-v1"
+  private const val CIPHER_NAME = "AES-256-GCM"
+  private const val KDF_NAME = "PBKDF2WithHmacSHA256"
+  private const val DEFAULT_ITERATIONS = 120_000
+  private const val SALT_BYTES = 16
+  private const val IV_BYTES = 12
+  private const val TAG_BITS = 128
+  private const val KEY_BITS = 256
+
+  private val secureRandom = SecureRandom()
+
+  fun encodeAccountsYaml(accounts: List<AccountItem>): String {
+    val accountMaps =
+      accounts.map { account ->
+        linkedMapOf<String, Any>(
+          "id" to account.id,
+          "institutionId" to account.institutionId,
+          "institutionName" to account.institutionName,
+          "accountLabel" to account.accountLabel,
+          "category" to account.category.name,
+          "balanceCents" to account.balanceCents,
+          "currency" to account.currency,
+          "updatedAtEpochMs" to account.updatedAtEpochMs,
+        )
+      }
+    val root =
+      linkedMapOf<String, Any>(
+        "schema" to INNER_SCHEMA,
+        "updatedAtEpochMs" to System.currentTimeMillis(),
+        "accounts" to accountMaps,
+      )
+    val options =
+      DumperOptions().apply {
+        defaultFlowStyle = DumperOptions.FlowStyle.BLOCK
+        isPrettyFlow = true
+        indent = 2
+      }
+    return Yaml(options).dump(root)
+  }
+
+  @Suppress("UNCHECKED_CAST")
+  fun decodeAccountsYaml(yamlText: String): List<AccountItem> {
+    val loader = Yaml(SafeConstructor(LoaderOptions()))
+    val parsed = loader.load<Any?>(yamlText) as? Map<String, Any?>
+      ?: throw IllegalArgumentException("Invalid YAML structure")
+    val schema = parsed["schema"] as? String
+    if (schema != INNER_SCHEMA) {
+      throw IllegalArgumentException("Unsupported Raven YAML schema: $schema")
+    }
+    val rawAccounts = parsed["accounts"] as? List<Map<String, Any?>> ?: emptyList()
+    return rawAccounts.mapNotNull { entry ->
+      val id = entry["id"]?.toString()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+      val institutionId = entry["institutionId"]?.toString() ?: "custom"
+      val institutionName = entry["institutionName"]?.toString() ?: "Institution"
+      val accountLabel = entry["accountLabel"]?.toString().orEmpty()
+      val categoryName = entry["category"]?.toString() ?: AccountCategory.CHECKING.name
+      val category =
+        runCatching { AccountCategory.valueOf(categoryName) }.getOrDefault(AccountCategory.CHECKING)
+      val balanceCents = (entry["balanceCents"] as? Number)?.toLong() ?: 0L
+      val currency = entry["currency"]?.toString() ?: "USD"
+      val updatedAt = (entry["updatedAtEpochMs"] as? Number)?.toLong() ?: System.currentTimeMillis()
+      AccountItem(
+        id = id,
+        institutionId = institutionId,
+        institutionName = institutionName,
+        accountLabel = accountLabel,
+        category = category,
+        balanceCents = balanceCents,
+        currency = currency,
+        updatedAtEpochMs = updatedAt,
+      )
+    }
+  }
+
+  fun encryptYamlConfig(accounts: List<AccountItem>, passphrase: CharArray): String {
+    require(passphrase.isNotEmpty()) { "Sync passphrase cannot be empty" }
+    val plaintext = encodeAccountsYaml(accounts).toByteArray(StandardCharsets.UTF_8)
+    val salt = ByteArray(SALT_BYTES).also { secureRandom.nextBytes(it) }
+    val iv = ByteArray(IV_BYTES).also { secureRandom.nextBytes(it) }
+    val key = deriveKey(passphrase, salt, DEFAULT_ITERATIONS)
+
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+    cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
+    val ciphertext = cipher.doFinal(plaintext)
+
+    val envelope =
+      linkedMapOf<String, Any>(
+        "format" to OUTER_FORMAT,
+        "cipher" to CIPHER_NAME,
+        "kdf" to KDF_NAME,
+        "iterations" to DEFAULT_ITERATIONS,
+        "salt" to Base64.encodeToString(salt, Base64.NO_WRAP),
+        "iv" to Base64.encodeToString(iv, Base64.NO_WRAP),
+        "ciphertext" to Base64.encodeToString(ciphertext, Base64.NO_WRAP),
+      )
+    val options =
+      DumperOptions().apply {
+        defaultFlowStyle = DumperOptions.FlowStyle.BLOCK
+        isPrettyFlow = true
+        indent = 2
+      }
+    return Yaml(options).dump(envelope)
+  }
+
+  @Suppress("UNCHECKED_CAST")
+  fun decryptYamlConfig(encryptedYaml: String, passphrase: CharArray): List<AccountItem> {
+    require(passphrase.isNotEmpty()) { "Sync passphrase cannot be empty" }
+    val loader = Yaml(SafeConstructor(LoaderOptions()))
+    val envelope = loader.load<Any?>(encryptedYaml) as? Map<String, Any?>
+      ?: throw IllegalArgumentException("Invalid encrypted YAML file")
+
+    val format = envelope["format"]?.toString()
+    if (format != OUTER_FORMAT) {
+      throw IllegalArgumentException("Unrecognized encrypted config format")
+    }
+    val iterations = (envelope["iterations"] as? Number)?.toInt() ?: DEFAULT_ITERATIONS
+    val saltB64 = envelope["salt"]?.toString() ?: throw IllegalArgumentException("Missing salt")
+    val ivB64 = envelope["iv"]?.toString() ?: throw IllegalArgumentException("Missing IV")
+    val cipherB64 =
+      envelope["ciphertext"]?.toString() ?: throw IllegalArgumentException("Missing ciphertext")
+
+    val salt = Base64.decode(saltB64, Base64.DEFAULT)
+    val iv = Base64.decode(ivB64, Base64.DEFAULT)
+    val ciphertext = Base64.decode(cipherB64, Base64.DEFAULT)
+    val key = deriveKey(passphrase, salt, iterations)
+
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+    cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
+    val plaintext = cipher.doFinal(ciphertext)
+    return decodeAccountsYaml(String(plaintext, StandardCharsets.UTF_8))
+  }
+
+  private fun deriveKey(passphrase: CharArray, salt: ByteArray, iterations: Int): SecretKeySpec {
+    val spec = PBEKeySpec(passphrase, salt, iterations, KEY_BITS)
+    return try {
+      val factory = SecretKeyFactory.getInstance(KDF_NAME)
+      val raw = factory.generateSecret(spec).encoded
+      SecretKeySpec(raw, "AES")
+    } finally {
+      spec.clearPassword()
+    }
+  }
+}
