@@ -44,6 +44,7 @@ class RavenRepository(private val context: Context) {
     val DRIVE_FILE_ID = stringPreferencesKey("drive_file_id")
     val LAST_SYNCED_MS = longPreferencesKey("last_synced_ms")
     val ENCRYPTED_PASSPHRASE = stringPreferencesKey("encrypted_passphrase")
+    val LINKED_APPS_JSON = stringPreferencesKey("linked_apps_json")
   }
 
   val syncMetadataFlow: Flow<SyncMetadata> =
@@ -56,6 +57,28 @@ class RavenRepository(private val context: Context) {
         lastSyncedEpochMs = prefs[Keys.LAST_SYNCED_MS],
         hasPassphrase = !prefs[Keys.ENCRYPTED_PASSPHRASE].isNullOrBlank(),
       )
+    }
+
+  val linkedAppsFlow: Flow<Map<String, String>> =
+    context.ravenSyncDataStore.data.map { prefs ->
+      val json = prefs[Keys.LINKED_APPS_JSON] ?: return@map emptyMap<String, String>()
+      runCatching {
+        val moshi = com.squareup.moshi.Moshi.Builder().add(com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory()).build()
+        val type = com.squareup.moshi.Types.newParameterizedType(Map::class.java, String::class.java, String::class.java)
+        val adapter = moshi.adapter<Map<String, String>>(type)
+        adapter.fromJson(json) ?: emptyMap()
+      }.getOrDefault(emptyMap())
+    }
+
+  suspend fun saveLinkedApps(linkedApps: Map<String, String>) =
+    withContext(Dispatchers.IO) {
+      val moshi = com.squareup.moshi.Moshi.Builder().add(com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory()).build()
+      val type = com.squareup.moshi.Types.newParameterizedType(Map::class.java, String::class.java, String::class.java)
+      val adapter = moshi.adapter<Map<String, String>>(type)
+      val json = adapter.toJson(linkedApps)
+      context.ravenSyncDataStore.edit { prefs ->
+        prefs[Keys.LINKED_APPS_JSON] = json
+      }
     }
 
   suspend fun loadPayload(): RavenConfigPayload =

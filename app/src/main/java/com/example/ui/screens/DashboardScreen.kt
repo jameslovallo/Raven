@@ -93,10 +93,12 @@ import com.example.data.model.AccountCategory
 import com.example.data.model.AccountItem
 import com.example.data.model.CategoryGroup
 import com.example.data.model.DashboardSection
+import com.example.data.model.InstitutionCatalog
 import com.example.data.model.formatCurrencyCents
 import com.example.data.sync.PlaidProductFocus
 import com.example.ui.PendingDriveAction
 import com.example.ui.RavenUiState
+import com.example.ui.components.AppInfo
 import com.example.ui.components.InstitutionLogo
 import com.example.ui.components.RavenEmblem
 import kotlin.math.abs
@@ -147,6 +149,8 @@ fun DashboardScreen(
   onPullLocal: (String) -> Unit,
   onDriveSync: (PendingDriveAction, String) -> Unit,
   onClearMessages: () -> Unit,
+  onHandleInstitutionClick: (String, String, String?, (List<AppInfo>) -> Unit) -> Unit,
+  onLinkApp: (String, String) -> Unit,
 ) {
   val snackbarHostState = remember { SnackbarHostState() }
   val coroutineScope = rememberCoroutineScope()
@@ -157,6 +161,8 @@ fun DashboardScreen(
   var showAddSheet by remember { mutableStateOf(false) }
   var showSettingsSheet by remember { mutableStateOf(false) }
   var editingAccount by remember { mutableStateOf<AccountItem?>(null) }
+  var pendingAppPickerInstitution by remember { mutableStateOf<Pair<String, String>?>(null) }
+  var availableAppsForPicker by remember { mutableStateOf<List<AppInfo>>(emptyList()) }
 
   val currentSelectedSection by rememberUpdatedState(uiState.selectedSection)
 
@@ -275,11 +281,17 @@ fun DashboardScreen(
           CategoryPagerPage(
             section = section,
             groupByCategory = groupByCategory,
+            linkedApps = uiState.linkedApps,
             hasAnyAccounts = uiState.accounts.isNotEmpty(),
             isLoading = uiState.isLoading,
             onAccountClick = { account -> editingAccount = account },
             onAddClick = { showAddSheet = true },
             onImportClick = { showSettingsSheet = true },
+            onHandleInstitutionClick = onHandleInstitutionClick,
+            onOpenAppPicker = { instId, instName, apps ->
+              availableAppsForPicker = apps
+              pendingAppPickerInstitution = instId to instName
+            },
           )
         }
       }
@@ -329,6 +341,18 @@ fun DashboardScreen(
       onPushLocal = onPushLocal,
       onPullLocal = onPullLocal,
       onDriveSync = onDriveSync,
+    )
+  }
+
+  pendingAppPickerInstitution?.let { (instId, instName) ->
+    AppPickerSheet(
+      institutionName = instName,
+      installedApps = availableAppsForPicker,
+      onSelectApp = { pkg ->
+        onLinkApp(instId, pkg)
+        pendingAppPickerInstitution = null
+      },
+      onDismiss = { pendingAppPickerInstitution = null },
     )
   }
 }
@@ -435,11 +459,14 @@ private fun SummaryTypeCard(
 private fun CategoryPagerPage(
   section: DashboardSection,
   groupByCategory: Map<AccountCategory, CategoryGroup>,
+  linkedApps: Map<String, String>,
   hasAnyAccounts: Boolean,
   isLoading: Boolean,
   onAccountClick: (AccountItem) -> Unit,
   onAddClick: () -> Unit,
   onImportClick: () -> Unit,
+  onHandleInstitutionClick: (String, String, String?, (List<AppInfo>) -> Unit) -> Unit,
+  onOpenAppPicker: (String, String, List<AppInfo>) -> Unit,
 ) {
   val populatedGroups =
     section.categories
@@ -455,7 +482,13 @@ private fun CategoryPagerPage(
   ) {
     if (populatedGroups.isNotEmpty()) {
       items(populatedGroups, key = { "section_${it.category.name}" }) { group ->
-        CategoryGroupSection(group = group, onAccountClick = onAccountClick)
+        CategoryGroupSection(
+          group = group,
+          linkedApps = linkedApps,
+          onAccountClick = onAccountClick,
+          onHandleInstitutionClick = onHandleInstitutionClick,
+          onOpenAppPicker = onOpenAppPicker,
+        )
       }
     } else if (!isLoading) {
       item(key = "empty_${section.name}") {
@@ -473,7 +506,10 @@ private fun CategoryPagerPage(
 @Composable
 private fun CategoryGroupSection(
   group: CategoryGroup,
+  linkedApps: Map<String, String>,
   onAccountClick: (AccountItem) -> Unit,
+  onHandleInstitutionClick: (String, String, String?, (List<AppInfo>) -> Unit) -> Unit,
+  onOpenAppPicker: (String, String, List<AppInfo>) -> Unit,
 ) {
   AnimatedVisibility(
     visible = true,
@@ -519,12 +555,24 @@ private fun CategoryGroupSection(
             Row(
               modifier =
                 Modifier.fillMaxWidth()
+                  .clickable {
+                    val brand = InstitutionCatalog.findById(institution.institutionId)
+                      ?: InstitutionCatalog.matchByInstitutionName(institution.institutionName)
+                    onHandleInstitutionClick(
+                      institution.institutionId,
+                      institution.institutionName,
+                      brand?.domain,
+                    ) { apps ->
+                      onOpenAppPicker(institution.institutionId, institution.institutionName, apps)
+                    }
+                  }
                   .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp),
               verticalAlignment = Alignment.CenterVertically,
             ) {
               InstitutionLogo(
                 institutionId = institution.institutionId,
                 institutionName = institution.institutionName,
+                linkedPackageName = linkedApps[institution.institutionId],
                 size = 30.dp,
                 logoBase64 = institution.logoBase64,
                 logoUrl = institution.logoUrl,
