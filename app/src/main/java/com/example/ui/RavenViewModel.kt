@@ -22,17 +22,20 @@ import com.example.data.repository.RavenRepository
 import com.example.data.sync.GoogleDriveAppDataSyncManager
 import com.example.data.sync.PlaidProductFocus
 import com.example.ui.components.AppInfo
+import com.example.ui.components.NO_LINKED_APP
 import com.example.ui.components.getInstalledLauncherApps
 import com.example.ui.components.inferAppForInstitution
 import com.example.ui.components.launchApp
 import com.google.android.gms.auth.api.identity.AuthorizationResult
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class PendingDriveAction {
   PUSH,
@@ -140,6 +143,11 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
         initialValue = RavenUiState(),
       )
 
+  /**
+   * Handles a tap on an institution header: launches the linked app. If nothing is linked yet we
+   * try to guess one from the institution name; if there is no usable app (never linked, cleared,
+   * or the linked app was uninstalled) the app picker is shown instead.
+   */
   fun handleInstitutionClick(
     context: Context,
     institutionId: String,
@@ -149,27 +157,50 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
   ) {
     viewModelScope.launch {
       val currentLinked = uiState.value.linkedApps[institutionId]
-      if (currentLinked != null && launchApp(context, currentLinked)) {
-        return@launch
-      }
-      val inferred = inferAppForInstitution(context, institutionName, domain)
-      if (inferred != null) {
-        val updated = uiState.value.linkedApps + (institutionId to inferred)
-        repository.saveLinkedApps(updated)
-        if (launchApp(context, inferred)) {
-          return@launch
+      when {
+        // Explicitly cleared by the user: don't auto-guess again, just offer the picker.
+        currentLinked == NO_LINKED_APP -> Unit
+        currentLinked != null -> {
+          if (launchApp(context, currentLinked)) return@launch
+          statusFlow.value = "The app linked to $institutionName isn't available anymore. Pick another."
+        }
+        else -> {
+          val inferred = withContext(Dispatchers.Default) {
+            inferAppForInstitution(context, institutionName, domain)
+          }
+          if (inferred != null) {
+            repository.saveLinkedApps(uiState.value.linkedApps + (institutionId to inferred))
+            if (launchApp(context, inferred)) return@launch
+          }
         }
       }
-      val installed = getInstalledLauncherApps(context)
-      onShowAppPicker(installed)
+      onShowAppPicker(withContext(Dispatchers.Default) { getInstalledLauncherApps(context) })
     }
   }
 
-  fun linkAppToInstitution(institutionId: String, packageName: String, context: Context) {
+  /** Loads the installed-app list off the main thread (used by the Settings app picker). */
+  fun loadInstalledApps(context: Context, onLoaded: (List<AppInfo>) -> Unit) {
     viewModelScope.launch {
-      val updated = uiState.value.linkedApps + (institutionId to packageName)
-      repository.saveLinkedApps(updated)
-      launchApp(context, packageName)
+      onLoaded(withContext(Dispatchers.Default) { getInstalledLauncherApps(context) })
+    }
+  }
+
+  fun linkAppToInstitution(
+    institutionId: String,
+    packageName: String,
+    context: Context,
+    launch: Boolean = true,
+  ) {
+    viewModelScope.launch {
+      repository.saveLinkedApps(uiState.value.linkedApps + (institutionId to packageName))
+      if (launch) launchApp(context, packageName)
+    }
+  }
+
+  /** Unassigns the app for an institution. Tapping its header will show the picker again. */
+  fun clearLinkedApp(institutionId: String) {
+    viewModelScope.launch {
+      repository.saveLinkedApps(uiState.value.linkedApps + (institutionId to NO_LINKED_APP))
     }
   }
 

@@ -150,7 +150,9 @@ fun DashboardScreen(
   onDriveSync: (PendingDriveAction, String) -> Unit,
   onClearMessages: () -> Unit,
   onHandleInstitutionClick: (String, String, String?, (List<AppInfo>) -> Unit) -> Unit,
-  onLinkApp: (String, String) -> Unit,
+  onLinkApp: (institutionId: String, packageName: String, launch: Boolean) -> Unit,
+  onClearLinkedApp: (institutionId: String) -> Unit,
+  onLoadInstalledApps: ((List<AppInfo>) -> Unit) -> Unit,
 ) {
   val snackbarHostState = remember { SnackbarHostState() }
   val coroutineScope = rememberCoroutineScope()
@@ -162,6 +164,8 @@ fun DashboardScreen(
   var showSettingsSheet by remember { mutableStateOf(false) }
   var editingAccount by remember { mutableStateOf<AccountItem?>(null) }
   var pendingAppPickerInstitution by remember { mutableStateOf<Pair<String, String>?>(null) }
+  // True when the picker was opened from Settings (assign only) rather than by tapping a header.
+  var appPickerFromSettings by remember { mutableStateOf(false) }
   var availableAppsForPicker by remember { mutableStateOf<List<AppInfo>>(emptyList()) }
 
   val currentSelectedSection by rememberUpdatedState(uiState.selectedSection)
@@ -289,6 +293,7 @@ fun DashboardScreen(
             onImportClick = { showSettingsSheet = true },
             onHandleInstitutionClick = onHandleInstitutionClick,
             onOpenAppPicker = { instId, instName, apps ->
+              appPickerFromSettings = false
               availableAppsForPicker = apps
               pendingAppPickerInstitution = instId to instName
             },
@@ -334,6 +339,15 @@ fun DashboardScreen(
       liveConnectionCount = uiState.connections.size,
       savedPassphraseHint = uiState.savedPassphraseHint,
       isSyncing = uiState.isSyncing,
+      linkedApps = uiState.linkedApps,
+      onChooseLinkedApp = { instId, instName ->
+        onLoadInstalledApps { apps ->
+          appPickerFromSettings = true
+          availableAppsForPicker = apps
+          pendingAppPickerInstitution = instId to instName
+        }
+      },
+      onClearLinkedApp = onClearLinkedApp,
       onDismiss = { showSettingsSheet = false },
       onDeleteAccount = { id -> onDeleteAccount(id) },
       onPickLocalFolder = onPickLocalFolder,
@@ -348,8 +362,14 @@ fun DashboardScreen(
     AppPickerSheet(
       institutionName = instName,
       installedApps = availableAppsForPicker,
+      currentPackageName = uiState.linkedApps[instId]?.takeIf { it.isNotBlank() },
       onSelectApp = { pkg ->
-        onLinkApp(instId, pkg)
+        // From Settings we only assign; from a header tap we assign and open the app.
+        onLinkApp(instId, pkg, !appPickerFromSettings)
+        pendingAppPickerInstitution = null
+      },
+      onClearApp = {
+        onClearLinkedApp(instId)
         pendingAppPickerInstitution = null
       },
       onDismiss = { pendingAppPickerInstitution = null },
@@ -572,7 +592,7 @@ private fun CategoryGroupSection(
               InstitutionLogo(
                 institutionId = institution.institutionId,
                 institutionName = institution.institutionName,
-                linkedPackageName = linkedApps[institution.institutionId],
+                linkedPackageName = linkedApps[institution.institutionId]?.takeIf { it.isNotBlank() },
                 size = 30.dp,
                 logoBase64 = institution.logoBase64,
                 logoUrl = institution.logoUrl,
