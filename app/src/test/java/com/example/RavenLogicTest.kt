@@ -2,6 +2,7 @@ package com.example
 
 import com.example.data.model.AccountCategory
 import com.example.data.model.AccountItem
+import com.example.data.model.DashboardSection
 import com.example.data.model.InstitutionCatalog
 import com.example.data.model.computeNetBalanceCents
 import com.example.data.model.computeTotalAssetsCents
@@ -59,6 +60,51 @@ class RavenLogicTest {
     assertEquals(AccountCategory.LOANS_MORTGAGE, grouped[2].category)
     assertEquals(-2_000_000L, grouped[2].categorySumCents)
     assertEquals("-$20,000.00", formatCurrencyCents(grouped[2].categorySumCents))
+  }
+
+  @Test
+  fun `dashboard sections combine checking and savings into banking`() {
+    val accounts =
+      listOf(
+        AccountItem(
+          id = "banking-checking",
+          institutionId = "msufcu",
+          institutionName = "MSU Federal Credit Union",
+          category = AccountCategory.CHECKING,
+          balanceCents = 500_000L,
+        ),
+        AccountItem(
+          id = "banking-savings",
+          institutionId = "ally",
+          institutionName = "Ally Bank",
+          category = AccountCategory.SAVINGS,
+          balanceCents = 250_000L,
+        ),
+        AccountItem(
+          id = "retirement",
+          institutionId = "empower",
+          institutionName = "Empower Retirement",
+          category = AccountCategory.RETIREMENT,
+          balanceCents = 4_000_000L,
+        ),
+      )
+    val groups = groupAccountsByCategory(accounts).associateBy { it.category }
+
+    assertEquals(
+      listOf(AccountCategory.CHECKING, AccountCategory.SAVINGS),
+      DashboardSection.BANKING.categories,
+    )
+    assertEquals(750_000L, DashboardSection.BANKING.totalCents(groups))
+    assertEquals(4_000_000L, DashboardSection.RETIREMENT.totalCents(groups))
+    assertEquals(
+      listOf(
+        DashboardSection.BANKING,
+        DashboardSection.RETIREMENT,
+        DashboardSection.CREDIT_CARDS,
+        DashboardSection.LOANS_MORTGAGE,
+      ),
+      DashboardSection.entries,
+    )
   }
 
   @Test

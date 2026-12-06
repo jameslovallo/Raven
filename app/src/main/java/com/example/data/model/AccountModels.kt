@@ -67,6 +67,25 @@ data class CategoryGroup(
   val categorySumCents: Long,
 )
 
+/**
+ * The four dashboard views shown in the summary grid and pager. Checking and savings share a single
+ * Banking view while remaining distinct account categories underneath.
+ */
+enum class DashboardSection(
+  val displayName: String,
+  val shortDisplayName: String,
+  val categories: List<AccountCategory>,
+) {
+  BANKING("Banking", "Banking", listOf(AccountCategory.CHECKING, AccountCategory.SAVINGS)),
+  RETIREMENT("Retirement", "Retirement", listOf(AccountCategory.RETIREMENT)),
+  CREDIT_CARDS("Credit Cards", "Credit Cards", listOf(AccountCategory.CREDIT_CARDS)),
+  LOANS_MORTGAGE("Loans & Mortgage", "Loans", listOf(AccountCategory.LOANS_MORTGAGE)),
+  ;
+
+  fun totalCents(groupsByCategory: Map<AccountCategory, CategoryGroup>): Long =
+    categories.sumOf { groupsByCategory[it]?.categorySumCents ?: 0L }
+}
+
 data class SyncMetadata(
   val localFolderUri: String? = null,
   val localFolderName: String? = null,
