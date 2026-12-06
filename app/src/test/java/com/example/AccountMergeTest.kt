@@ -185,7 +185,7 @@ class AccountMergeTest {
 
   @Test
   fun `old yaml without isHidden loads as visible`() {
-    val yaml = YamlCryptoEngine.encodeConfigYaml(listOf(sf("1")), emptyList()).replace("isHidden: false\n", "")
+    val yaml = YamlCryptoEngine.encodeConfigYaml(listOf(sf("1")), emptyList()).replace(Regex("\\n\\s*isHidden: false"), "")
     assertEquals(false, YamlCryptoEngine.decodeConfigYaml(yaml).accounts.single().isHidden)
   }
 
