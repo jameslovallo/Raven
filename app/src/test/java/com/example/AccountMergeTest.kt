@@ -5,7 +5,13 @@ import com.example.data.model.AccountCategory
 import com.example.data.model.AccountItem
 import com.example.data.model.LinkedConnection
 import com.example.data.model.SyncProvider
+import com.example.data.model.computeTotalAssetsCents
+import com.example.data.model.computeTotalDebtsCents
+import com.example.data.model.groupAccountsByCategory
+import com.example.data.model.visibleOnly
 import com.example.data.sync.mergeProviderAccounts
+import com.example.ui.components.NO_LINKED_APP
+import com.example.ui.components.migrateInstitutionLinksToAccounts
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -56,13 +62,67 @@ class AccountMergeTest {
   }
 
   @Test
-  fun `accounts the user removed are not resurrected`() {
+  fun `legacy removed accounts come back hidden instead of visible`() {
     val existing = listOf(sf("1"))
     val fetched = listOf(sf("1"), sf("2"), sf("3"))
 
     val result = mergeProviderAccounts(existing, "sf_a", fetched, setOf("2"))
 
-    assertEquals(listOf("sf_1", "sf_3"), result.accounts.map { it.id })
+    assertEquals(listOf("sf_1", "sf_2", "sf_3"), result.accounts.map { it.id })
+    assertEquals(listOf(false, true, false), result.accounts.map { it.isHidden })
+  }
+
+  @Test
+  fun `hidden accounts keep syncing and stay hidden`() {
+    val existing = listOf(sf("1", balance = 100).copy(isHidden = true))
+    val result = mergeProviderAccounts(existing, "sf_a", listOf(sf("1", balance = 777)))
+
+    val account = result.accounts.single()
+    assertEquals(777, account.balanceCents)
+    assertTrue(account.isHidden)
+    assertTrue(result.addedAccounts.isEmpty())
+  }
+
+  @Test
+  fun `hidden accounts are excluded from the overview and totals`() {
+    val accounts =
+      listOf(
+        sf("1", balance = 1000),
+        sf("2", balance = 5000).copy(isHidden = true),
+        sf("3", balance = 300, category = AccountCategory.CREDIT_CARDS),
+      )
+    val visible = accounts.visibleOnly()
+
+    assertEquals(listOf("sf_1", "sf_3"), visible.map { it.id })
+    assertEquals(1000, computeTotalAssetsCents(visible))
+    assertEquals(300, computeTotalDebtsCents(visible))
+    assertEquals(
+      listOf(AccountCategory.CHECKING, AccountCategory.CREDIT_CARDS),
+      groupAccountsByCategory(visible).map { it.category },
+    )
+  }
+
+  @Test
+  fun `institution app links migrate to every account of that institution`() {
+    val accounts =
+      listOf(
+        sf("1").copy(institutionId = "chase"),
+        sf("2").copy(institutionId = "chase"),
+        sf("3").copy(institutionId = "fidelity"),
+        sf("4").copy(institutionId = "empower"),
+      )
+    val legacy = mapOf("chase" to "com.chase.sig.android", "fidelity" to NO_LINKED_APP, "gone" to "x.y")
+
+    val migrated = migrateInstitutionLinksToAccounts(legacy, accounts)
+
+    assertEquals(
+      mapOf(
+        "sf_1" to "com.chase.sig.android",
+        "sf_2" to "com.chase.sig.android",
+        "sf_3" to NO_LINKED_APP,
+      ),
+      migrated,
+    )
   }
 
   @Test
@@ -100,6 +160,33 @@ class AccountMergeTest {
     assertEquals("sf_new", result.accounts[0].connectionId)
     assertEquals(300, result.accounts[0].balanceCents)
     assertTrue(result.addedAccounts.isEmpty())
+  }
+
+  @Test
+  fun `hidden flag and legacy excluded ids survive an encrypted yaml roundtrip`() {
+    val conn =
+      LinkedConnection(
+        id = "sf_a",
+        provider = SyncProvider.SIMPLEFIN,
+        institutionId = "custom",
+        institutionName = "Bank",
+        credential = "https://u:p@example.com/simplefin",
+        excludedExternalAccountIds = listOf("9"),
+      )
+    val yaml =
+      YamlCryptoEngine.encodeConfigYaml(
+        listOf(sf("1").copy(isHidden = true), sf("2")),
+        listOf(conn),
+      )
+    val decoded = YamlCryptoEngine.decodeConfigYaml(yaml)
+    assertEquals(listOf(true, false), decoded.accounts.map { it.isHidden })
+    assertEquals(listOf("9"), decoded.connections.single().excludedExternalAccountIds)
+  }
+
+  @Test
+  fun `old yaml without isHidden loads as visible`() {
+    val yaml = YamlCryptoEngine.encodeConfigYaml(listOf(sf("1")), emptyList()).replace("isHidden: false\n", "")
+    assertEquals(false, YamlCryptoEngine.decodeConfigYaml(yaml).accounts.single().isHidden)
   }
 
   @Test

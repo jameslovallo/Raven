@@ -100,20 +100,21 @@ class MainActivity : ComponentActivity() {
           onRefreshLiveBalances = viewModel::refreshLiveBalances,
           onAddManualAccount = viewModel::addManualAccount,
           onUpdateAccount = viewModel::updateAccount,
-          onDeleteAccount = viewModel::deleteAccount,
+          onRenameAccount = viewModel::renameAccount,
+          onSetAccountHidden = viewModel::setAccountHidden,
           onPickLocalFolder = { folderPickerLauncher.launch(null) },
           onUnlinkLocalFolder = viewModel::disconnectLocalFolder,
           onPushLocal = viewModel::pushLocalEncryptedYaml,
           onPullLocal = viewModel::pullLocalEncryptedYaml,
           onDriveSync = viewModel::startDriveSync,
           onClearMessages = viewModel::clearMessages,
-          onHandleInstitutionClick = { id, name, domain, cb ->
-            viewModel.handleInstitutionClick(context, id, name, domain, cb)
+          onHandleInstitutionClick = { ids, name, domain, cb ->
+            viewModel.handleInstitutionClick(context, ids, name, domain, cb)
           },
-          onLinkApp = { id, pkg, launch ->
-            viewModel.linkAppToInstitution(id, pkg, context, launch)
+          onLinkApp = { ids, pkg, launch ->
+            viewModel.linkAppToAccounts(ids, pkg, context, launch)
           },
-          onClearLinkedApp = viewModel::clearLinkedApp,
+          onClearLinkedApp = viewModel::clearLinkedApps,
           onLoadInstalledApps = { cb -> viewModel.loadInstalledApps(context, cb) },
         )
       }

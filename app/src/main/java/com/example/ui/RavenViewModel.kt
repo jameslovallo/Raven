@@ -18,6 +18,7 @@ import com.example.data.model.computeNetBalanceCents
 import com.example.data.model.computeTotalAssetsCents
 import com.example.data.model.computeTotalDebtsCents
 import com.example.data.model.groupAccountsByCategory
+import com.example.data.model.visibleOnly
 import com.example.data.repository.RavenRepository
 import com.example.data.sync.GoogleDriveAppDataSyncManager
 import com.example.data.sync.PlaidProductFocus
@@ -116,15 +117,19 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
         @Suppress("UNCHECKED_CAST")
         val linkedApps = values[12] as Map<String, String>
 
+        // Hidden accounts stay in `accounts` (Settings lists them) but are excluded from the overview,
+        // category sums and totals so the numbers match what is shown.
+        val visibleAccounts = accounts.visibleOnly()
+
         RavenUiState(
           isLoading = loading,
           accounts = accounts,
           connections = connections,
-          categoryGroups = groupAccountsByCategory(accounts),
+          categoryGroups = groupAccountsByCategory(visibleAccounts),
           selectedSection = selectedSection,
-          totalAssetsCents = computeTotalAssetsCents(accounts),
-          totalDebtsCents = computeTotalDebtsCents(accounts),
-          netBalanceCents = computeNetBalanceCents(accounts),
+          totalAssetsCents = computeTotalAssetsCents(visibleAccounts),
+          totalDebtsCents = computeTotalDebtsCents(visibleAccounts),
+          netBalanceCents = computeNetBalanceCents(visibleAccounts),
           syncMetadata = syncMeta,
           isSyncing = syncing,
           isRefreshingBalances = refreshing,
@@ -144,32 +149,35 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
       )
 
   /**
-   * Handles a tap on an institution header: launches the linked app. If nothing is linked yet we
-   * try to guess one from the institution name; if there is no usable app (never linked, cleared,
-   * or the linked app was uninstalled) the app picker is shown instead.
+   * Handles a tap on an institution header (which groups [accountIds]): launches the first linked
+   * app of those accounts. If none is linked yet we try to guess one from the institution name; if
+   * there is no usable app (never linked, cleared, or uninstalled) the app picker is shown instead.
    */
   fun handleInstitutionClick(
     context: Context,
-    institutionId: String,
+    accountIds: List<String>,
     institutionName: String,
     domain: String?,
     onShowAppPicker: (List<AppInfo>) -> Unit,
   ) {
     viewModelScope.launch {
-      val currentLinked = uiState.value.linkedApps[institutionId]
+      val links = uiState.value.linkedApps
+      val linked = accountIds.mapNotNull { links[it]?.takeIf { pkg -> pkg.isNotBlank() } }.distinct()
+      val allCleared = accountIds.all { links[it] == NO_LINKED_APP }
       when {
-        // Explicitly cleared by the user: don't auto-guess again, just offer the picker.
-        currentLinked == NO_LINKED_APP -> Unit
-        currentLinked != null -> {
-          if (launchApp(context, currentLinked)) return@launch
+        linked.isNotEmpty() -> {
+          if (linked.any { launchApp(context, it) }) return@launch
           statusFlow.value = "The app linked to $institutionName isn't available anymore. Pick another."
         }
+        // Explicitly cleared by the user: don't auto-guess again, just offer the picker.
+        allCleared -> Unit
         else -> {
           val inferred = withContext(Dispatchers.Default) {
             inferAppForInstitution(context, institutionName, domain)
           }
           if (inferred != null) {
-            repository.saveLinkedApps(uiState.value.linkedApps + (institutionId to inferred))
+            val unset = accountIds.filter { links[it] == null }
+            repository.saveLinkedApps(links + unset.associateWith { inferred })
             if (launchApp(context, inferred)) return@launch
           }
         }
@@ -185,22 +193,26 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
-  fun linkAppToInstitution(
-    institutionId: String,
+  fun linkAppToAccounts(
+    accountIds: List<String>,
     packageName: String,
     context: Context,
     launch: Boolean = true,
   ) {
     viewModelScope.launch {
-      repository.saveLinkedApps(uiState.value.linkedApps + (institutionId to packageName))
+      repository.saveLinkedApps(
+        uiState.value.linkedApps + accountIds.associateWith { packageName }
+      )
       if (launch) launchApp(context, packageName)
     }
   }
 
-  /** Unassigns the app for an institution. Tapping its header will show the picker again. */
-  fun clearLinkedApp(institutionId: String) {
+  /** Unassigns the app for these accounts. Tapping the header will show the picker again. */
+  fun clearLinkedApps(accountIds: List<String>) {
     viewModelScope.launch {
-      repository.saveLinkedApps(uiState.value.linkedApps + (institutionId to NO_LINKED_APP))
+      repository.saveLinkedApps(
+        uiState.value.linkedApps + accountIds.associateWith { NO_LINKED_APP }
+      )
     }
   }
 
@@ -208,6 +220,7 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
     viewModelScope.launch {
       val payload = repository.loadPayload()
       val savedPass = repository.getSavedPassphrase().orEmpty()
+      repository.migrateLinkedAppsToAccounts(payload.accounts)
       accountsFlow.value = payload.accounts
       connectionsFlow.value = payload.connections
       passphraseHintFlow.value = savedPass
@@ -286,28 +299,31 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
-  fun deleteAccount(accountId: String) {
+  /**
+   * Hides or shows an account on the overview. Hidden accounts are kept, keep syncing, and can be
+   * shown again from Settings; nothing is deleted.
+   */
+  fun setAccountHidden(accountId: String, hidden: Boolean) {
     viewModelScope.launch {
-      val removed = accountsFlow.value.firstOrNull { it.id == accountId }
-      val updated = accountsFlow.value.filterNot { it.id == accountId }
-      // Remember removed provider accounts so the next refresh doesn't bring them back.
-      val extId = removed?.externalAccountId
-      val updatedConnections =
-        if (removed?.connectionId != null && extId != null) {
-          connectionsFlow.value.map { conn ->
-            if (conn.id == removed.connectionId && extId !in conn.excludedExternalAccountIds) {
-              conn.copy(excludedExternalAccountIds = conn.excludedExternalAccountIds + extId)
-            } else {
-              conn
-            }
-          }
-        } else {
-          connectionsFlow.value
+      val updated =
+        accountsFlow.value.map { item ->
+          if (item.id == accountId) item.copy(isHidden = hidden) else item
         }
       accountsFlow.value = updated
-      connectionsFlow.value = updatedConnections
-      repository.savePayload(updated, updatedConnections)
-      statusFlow.value = "Account removed"
+      repository.savePayload(updated, connectionsFlow.value)
+      statusFlow.value = if (hidden) "Account hidden from overview" else "Account shown on overview"
+    }
+  }
+
+  /** Renames an account (its nickname). A blank name falls back to the category name. */
+  fun renameAccount(accountId: String, newName: String) {
+    viewModelScope.launch {
+      val updated =
+        accountsFlow.value.map { item ->
+          if (item.id == accountId) item.copy(accountLabel = newName.trim()) else item
+        }
+      accountsFlow.value = updated
+      repository.savePayload(updated, connectionsFlow.value)
     }
   }
 

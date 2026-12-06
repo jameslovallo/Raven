@@ -18,8 +18,9 @@ data class AccountMergeResult(
  *   the user's category choice and any custom label, and takes the fresh balance. An account that was
  *   previously stored under a different connection (for example after re-claiming a SimpleFIN setup
  *   token) is adopted by this connection instead of being duplicated.
- * - Accounts the provider returns that are not known yet are added, except those in
- *   [excludedExternalAccountIds]: the user removed those, so they are never brought back.
+ * - Accounts the provider returns that are not known yet are added. Those listed in
+ *   [excludedExternalAccountIds] (legacy "removed" accounts) are added as *hidden* so they stay out of
+ *   the overview. Hidden accounts are never skipped: they keep syncing and keep their hidden flag.
  * - Accounts of this connection that the provider did not return are left untouched. A provider can
  *   omit accounts temporarily (an institution needing re-authentication) or permanently; either way
  *   we never delete user data here. Their balances simply stop updating.
@@ -34,10 +35,10 @@ fun mergeProviderAccounts(
   val fetchedWithoutExtId = mutableListOf<AccountItem>()
   for (fresh in fetchedAccounts) {
     val extId = fresh.externalAccountId
-    when {
-      extId == null -> fetchedWithoutExtId += fresh
-      extId in excludedExternalAccountIds -> Unit
-      else -> fetchedByExtId[extId] = fresh
+    if (extId == null) {
+      fetchedWithoutExtId += fresh
+    } else {
+      fetchedByExtId[extId] = fresh
     }
   }
 
@@ -55,6 +56,7 @@ fun mergeProviderAccounts(
         fresh.copy(
           id = prior.id,
           category = prior.category,
+          isHidden = prior.isHidden,
           accountLabel = prior.accountLabel.ifBlank { fresh.accountLabel },
           logoBase64 = fresh.logoBase64 ?: prior.logoBase64,
           logoUrl = fresh.logoUrl ?: prior.logoUrl,
@@ -67,6 +69,7 @@ fun mergeProviderAccounts(
   val knownIds = merged.mapTo(mutableSetOf()) { it.id }
   val added =
     (fetchedByExtId.values.filter { it.externalAccountId !in usedExtIds } + fetchedWithoutExtId)
+      .map { if (it.externalAccountId in excludedExternalAccountIds) it.copy(isHidden = true) else it }
       .filter { knownIds.add(it.id) }
 
   return AccountMergeResult(accounts = merged + added, addedAccounts = added)

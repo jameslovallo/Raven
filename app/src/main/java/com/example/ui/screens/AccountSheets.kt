@@ -22,10 +22,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.FilterQuality
 import com.example.ui.components.AppInfo
-import com.example.ui.components.appLabelFor
-import com.example.ui.components.drawableToImageBitmap
+import com.example.ui.components.rememberDrawableBitmap
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -38,9 +39,11 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudUpload
-import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Link
@@ -76,7 +79,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -565,6 +567,7 @@ private fun ManualInstitutionContent(
 @Composable
 fun EditAccountSheet(
   account: AccountItem,
+  linkedPackageName: String? = null,
   onDismiss: () -> Unit,
   onUpdate: (
     accountId: String,
@@ -573,7 +576,7 @@ fun EditAccountSheet(
     category: AccountCategory,
     balanceCents: Long,
   ) -> Unit,
-  onDelete: (String) -> Unit,
+  onHide: (String) -> Unit,
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   var nameInput by remember(account.id) { mutableStateOf(account.institutionName) }
@@ -599,6 +602,7 @@ fun EditAccountSheet(
           size = 46.dp,
           logoBase64 = account.logoBase64,
           logoUrl = account.logoUrl,
+          linkedPackageName = linkedPackageName,
         )
         Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -624,13 +628,13 @@ fun EditAccountSheet(
           )
         }
         IconButton(
-          onClick = { onDelete(account.id) },
-          modifier = Modifier.testTag("delete_account_button"),
+          onClick = { onHide(account.id) },
+          modifier = Modifier.testTag("hide_account_button"),
         ) {
           Icon(
-            imageVector = Icons.Rounded.DeleteOutline,
-            contentDescription = "Remove account",
-            tint = MaterialTheme.colorScheme.error,
+            imageVector = Icons.Rounded.VisibilityOff,
+            contentDescription = "Hide account from overview",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
           )
         }
       }
@@ -702,10 +706,10 @@ fun SettingsSheet(
   savedPassphraseHint: String,
   isSyncing: Boolean,
   linkedApps: Map<String, String>,
-  onChooseLinkedApp: (institutionId: String, institutionName: String) -> Unit,
-  onClearLinkedApp: (institutionId: String) -> Unit,
+  onChooseLinkedApp: (accountId: String, accountName: String) -> Unit,
+  onRenameAccount: (accountId: String, newName: String) -> Unit,
+  onSetAccountHidden: (accountId: String, hidden: Boolean) -> Unit,
   onDismiss: () -> Unit,
-  onDeleteAccount: (String) -> Unit,
   onPickLocalFolder: () -> Unit,
   onUnlinkLocalFolder: () -> Unit,
   onPushLocal: (String) -> Unit,
@@ -716,12 +720,24 @@ fun SettingsSheet(
   var passphrase by remember(savedPassphraseHint) { mutableStateOf(savedPassphraseHint) }
   var showPassphrase by remember { mutableStateOf(false) }
   val sortedAccounts =
-    remember(accounts) { accounts.sortedBy { it.institutionName.lowercase() } }
-  val institutions =
     remember(accounts) {
-      accounts.distinctBy { it.institutionId }.sortedBy { it.institutionName.lowercase() }
+      accounts.sortedWith(
+        compareBy({ it.institutionName.lowercase() }, { it.accountLabel.lowercase() })
+      )
     }
-  val context = LocalContext.current
+  var renamingAccount by remember { mutableStateOf<AccountItem?>(null) }
+
+  renamingAccount?.let { account ->
+    RenameAccountDialog(
+      currentName = account.accountLabel,
+      placeholder = account.category.displayName,
+      onConfirm = { name ->
+        onRenameAccount(account.id, name)
+        renamingAccount = null
+      },
+      onDismiss = { renamingAccount = null },
+    )
+  }
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
@@ -778,13 +794,19 @@ fun SettingsSheet(
         }
       }
 
-      // SECTION 1: Connected Accounts
+      // SECTION 1: Accounts. One list: tap the icon to pick an app, tap the name to rename, and use
+      // the eye button to show or hide the account on the overview.
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-          text = "Connected Accounts",
+          text = "Accounts",
           style = MaterialTheme.typography.titleMedium,
           fontWeight = FontWeight.SemiBold,
           color = MaterialTheme.colorScheme.primary,
+        )
+        Text(
+          text = "Tap an icon to choose the app it opens, tap a name to rename it, or hide an account from the overview.",
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Surface(
           shape = RoundedCornerShape(22.dp),
@@ -806,117 +828,43 @@ fun SettingsSheet(
           } else {
             Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
               sortedAccounts.forEachIndexed { index, account ->
+                val linkedPackage = linkedApps[account.id]?.takeIf { it.isNotBlank() }
+                val displayName = account.accountLabel.ifBlank { account.category.displayName }
                 Row(
                   modifier =
                     Modifier.fillMaxWidth()
-                      .padding(horizontal = 16.dp, vertical = 10.dp)
+                      .padding(horizontal = 16.dp, vertical = 8.dp)
+                      .alpha(if (account.isHidden) 0.55f else 1f)
                       .testTag("settings_account_row_${account.id}"),
                   verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                  Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f),
+                  Box(
+                    modifier =
+                      Modifier.clip(CircleShape)
+                        .clickable { onChooseLinkedApp(account.id, displayName) }
+                        .testTag("settings_account_icon_${account.id}")
                   ) {
                     InstitutionLogo(
                       institutionId = account.institutionId,
                       institutionName = account.institutionName,
-                      size = 36.dp,
+                      size = 40.dp,
                       logoBase64 = account.logoBase64,
                       logoUrl = account.logoUrl,
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                      Text(
-                        text = account.institutionName,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                      )
-                      if (account.accountLabel.isNotBlank()) {
-                        Text(
-                          text = account.accountLabel,
-                          style = MaterialTheme.typography.bodyMedium,
-                          color = MaterialTheme.colorScheme.onSurfaceVariant,
-                          maxLines = 1,
-                          overflow = TextOverflow.Ellipsis,
-                        )
-                      }
-                    }
-                  }
-                  Spacer(modifier = Modifier.width(8.dp))
-                  IconButton(
-                    onClick = { onDeleteAccount(account.id) },
-                    modifier = Modifier.testTag("remove_account_${account.id}"),
-                  ) {
-                    Icon(
-                      imageVector = Icons.Rounded.DeleteOutline,
-                      contentDescription = "Remove account",
-                      tint = MaterialTheme.colorScheme.error,
+                      linkedPackageName = linkedPackage,
+                      accessibilityLabel = "Choose app for $displayName",
                     )
                   }
-                }
-                if (index < sortedAccounts.lastIndex) {
-                  HorizontalDivider(
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
-                  )
-                }
-              }
-            }
-          }
-        }
-      }
-
-      // SECTION: App shortcuts (tapping an institution header opens its linked app)
-      if (institutions.isNotEmpty()) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          Text(
-            text = "Linked Apps",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.primary,
-          )
-          Text(
-            text = "Choose which app opens when you tap an account header.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-          Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
-            modifier = Modifier.fillMaxWidth(),
-          ) {
-            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-              institutions.forEachIndexed { index, institution ->
-                val linkedPackage = linkedApps[institution.institutionId]?.takeIf { it.isNotBlank() }
-                val linkedLabel =
-                  remember(linkedPackage) { linkedPackage?.let { appLabelFor(context, it) } }
-                Row(
-                  modifier =
-                    Modifier.fillMaxWidth()
-                      .clickable {
-                        onChooseLinkedApp(institution.institutionId, institution.institutionName)
-                      }
-                      .padding(horizontal = 16.dp, vertical = 10.dp)
-                      .testTag("settings_linked_app_row_${institution.institutionId}"),
-                  verticalAlignment = Alignment.CenterVertically,
-                ) {
-                  InstitutionLogo(
-                    institutionId = institution.institutionId,
-                    institutionName = institution.institutionName,
-                    size = 36.dp,
-                    logoBase64 = institution.logoBase64,
-                    logoUrl = institution.logoUrl,
-                    linkedPackageName = linkedPackage,
-                  )
                   Spacer(modifier = Modifier.width(12.dp))
-                  Column(modifier = Modifier.weight(1f)) {
+                  Column(
+                    modifier =
+                      Modifier.weight(1f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { renamingAccount = account }
+                        .padding(vertical = 4.dp)
+                        .testTag("settings_account_name_${account.id}")
+                  ) {
                     Text(
-                      text = institution.institutionName,
+                      text = displayName,
                       style = MaterialTheme.typography.titleMedium,
                       fontWeight = FontWeight.SemiBold,
                       color = MaterialTheme.colorScheme.onSurface,
@@ -924,39 +872,31 @@ fun SettingsSheet(
                       overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                      text =
-                        when {
-                          linkedPackage == null -> "No app linked"
-                          linkedLabel == null -> "App not installed"
-                          else -> linkedLabel
-                        },
+                      text = account.institutionName,
                       style = MaterialTheme.typography.bodyMedium,
                       color = MaterialTheme.colorScheme.onSurfaceVariant,
                       maxLines = 1,
                       overflow = TextOverflow.Ellipsis,
                     )
                   }
-                  TextButton(
-                    onClick = {
-                      onChooseLinkedApp(institution.institutionId, institution.institutionName)
-                    },
+                  IconButton(
+                    onClick = { onSetAccountHidden(account.id, !account.isHidden) },
+                    modifier = Modifier.testTag("toggle_account_visibility_${account.id}"),
                   ) {
-                    Text(if (linkedPackage == null) "Choose" else "Change")
-                  }
-                  if (linkedPackage != null) {
-                    IconButton(
-                      onClick = { onClearLinkedApp(institution.institutionId) },
-                      modifier = Modifier.testTag("clear_linked_app_${institution.institutionId}"),
-                    ) {
-                      Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Remove linked app",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                      )
-                    }
+                    Icon(
+                      imageVector =
+                        if (account.isHidden) Icons.Rounded.VisibilityOff
+                        else Icons.Rounded.Visibility,
+                      contentDescription =
+                        if (account.isHidden) "Hidden from overview. Tap to show"
+                        else "Shown on overview. Tap to hide",
+                      tint =
+                        if (account.isHidden) MaterialTheme.colorScheme.onSurfaceVariant
+                        else MaterialTheme.colorScheme.primary,
+                    )
                   }
                 }
-                if (index < institutions.lastIndex) {
+                if (index < sortedAccounts.lastIndex) {
                   HorizontalDivider(
                     modifier = Modifier.padding(horizontal = 16.dp),
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
@@ -1243,10 +1183,11 @@ fun AppPickerSheet(
                 .padding(vertical = 10.dp, horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
           ) {
-            val imageBitmap = remember(app.icon) { drawableToImageBitmap(app.icon) }
+            val imageBitmap = rememberDrawableBitmap(app.icon, 40.dp)
             Image(
               bitmap = imageBitmap,
               contentDescription = null,
+              filterQuality = FilterQuality.High,
               modifier = Modifier.size(40.dp).clip(CircleShape),
             )
             Spacer(modifier = Modifier.width(14.dp))
@@ -1274,4 +1215,34 @@ fun AppPickerSheet(
       }
     }
   }
+}
+
+@Composable
+private fun RenameAccountDialog(
+  currentName: String,
+  placeholder: String,
+  onConfirm: (String) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  var name by remember { mutableStateOf(currentName) }
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text("Rename account") },
+    text = {
+      OutlinedTextField(
+        value = name,
+        onValueChange = { name = it },
+        placeholder = { Text(placeholder) },
+        singleLine = true,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth().testTag("rename_account_input"),
+      )
+    },
+    confirmButton = {
+      TextButton(onClick = { onConfirm(name) }, modifier = Modifier.testTag("rename_account_save")) {
+        Text("Save")
+      }
+    },
+    dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+  )
 }
