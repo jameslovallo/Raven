@@ -1,0 +1,695 @@
+package com.example.ui.screens
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
+import com.example.data.model.AccountCategory
+import com.example.data.model.AccountItem
+import com.example.data.model.InstitutionBrand
+import com.example.data.model.InstitutionCatalog
+import com.example.data.model.SyncMetadata
+import com.example.data.sync.LocalFolderSyncManager
+import com.example.ui.PendingDriveAction
+import com.example.ui.components.InstitutionLogo
+import java.text.DateFormat
+import java.util.Date
+import kotlin.math.roundToLong
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AddAccountSheet(
+  onDismiss: () -> Unit,
+  onSaveAccount: (
+    institutionId: String,
+    institutionName: String,
+    accountLabel: String,
+    category: AccountCategory,
+    balanceCents: Long,
+  ) -> Unit,
+) {
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  var selectedBrand by remember { mutableStateOf<InstitutionBrand?>(null) }
+  var selectedCategoryFilter by remember { mutableStateOf<AccountCategory?>(null) }
+  var searchQuery by remember { mutableStateOf("") }
+
+  var customName by remember { mutableStateOf("") }
+  var accountLabel by remember { mutableStateOf("") }
+  var chosenCategory by remember { mutableStateOf(AccountCategory.CHECKING) }
+  var balanceInput by remember { mutableStateOf("") }
+  var isCustomMode by remember { mutableStateOf(false) }
+
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    sheetState = sheetState,
+    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+  ) {
+    Column(
+      modifier =
+        Modifier.fillMaxWidth().imePadding().padding(horizontal = 24.dp).padding(bottom = 28.dp)
+    ) {
+      Text(
+        text = if (selectedBrand == null && !isCustomMode) "Add institution" else "Account balance",
+        style = MaterialTheme.typography.headlineSmall,
+      )
+      Spacer(modifier = Modifier.height(12.dp))
+
+      if (selectedBrand == null && !isCustomMode) {
+        OutlinedTextField(
+          value = searchQuery,
+          onValueChange = { searchQuery = it },
+          placeholder = { Text("Search Chase, Amex, Vanguard, Fidelity...") },
+          leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+          singleLine = true,
+          shape = RoundedCornerShape(18.dp),
+          modifier = Modifier.fillMaxWidth().testTag("institution_search_input"),
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Row(
+          modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          FilterChip(
+            selected = selectedCategoryFilter == null,
+            onClick = { selectedCategoryFilter = null },
+            label = { Text("All") },
+          )
+          AccountCategory.entries.forEach { category ->
+            FilterChip(
+              selected = selectedCategoryFilter == category,
+              onClick = { selectedCategoryFilter = category },
+              label = { Text(category.displayName) },
+            )
+          }
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+
+        val filtered =
+          remember(searchQuery, selectedCategoryFilter) {
+            InstitutionCatalog.institutions.filter { brand ->
+              val matchesCat =
+                selectedCategoryFilter == null || brand.defaultCategory == selectedCategoryFilter
+              val matchesQuery =
+                searchQuery.isBlank() || brand.name.contains(searchQuery, ignoreCase = true)
+              matchesCat && matchesQuery
+            }
+          }
+
+        LazyColumn(
+          modifier = Modifier.fillMaxWidth().height(340.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          item {
+            Surface(
+              shape = RoundedCornerShape(18.dp),
+              color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+              modifier =
+                Modifier.fillMaxWidth()
+                  .clickable {
+                    isCustomMode = true
+                    customName = searchQuery.trim()
+                    chosenCategory = selectedCategoryFilter ?: AccountCategory.CHECKING
+                  }
+                  .testTag("custom_institution_option"),
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.Add,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Column {
+                  Text(
+                    text = "Custom institution",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                  )
+                  Text(
+                    text = "Any bank, credit union, card, or 401(k)",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
+                  )
+                }
+              }
+            }
+          }
+
+          items(filtered, key = { it.id }) { brand ->
+            Surface(
+              shape = RoundedCornerShape(18.dp),
+              color = MaterialTheme.colorScheme.surfaceContainerLow,
+              modifier =
+                Modifier.fillMaxWidth()
+                  .clickable {
+                    selectedBrand = brand
+                    chosenCategory = brand.defaultCategory
+                  }
+                  .testTag("institution_option_${brand.id}"),
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                InstitutionLogo(
+                  institutionId = brand.id,
+                  institutionName = brand.name,
+                  size = 40.dp,
+                )
+                Spacer(modifier = Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(text = brand.name, style = MaterialTheme.typography.titleMedium)
+                  Text(
+                    text = brand.defaultCategory.displayName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+              }
+            }
+          }
+        }
+      } else {
+        val activeName = if (isCustomMode) customName else selectedBrand?.name.orEmpty()
+        val activeId = if (isCustomMode) "custom" else selectedBrand?.id ?: "custom"
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          InstitutionLogo(
+            institutionId = activeId,
+            institutionName = activeName.ifEmpty { "Custom" },
+            size = 46.dp,
+          )
+          Spacer(modifier = Modifier.width(14.dp))
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = activeName.ifEmpty { "Custom institution" },
+              style = MaterialTheme.typography.titleLarge,
+            )
+            TextButton(
+              onClick = {
+                selectedBrand = null
+                isCustomMode = false
+              },
+              modifier = Modifier.padding(0.dp),
+            ) {
+              Text("Change institution")
+            }
+          }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        if (isCustomMode) {
+          OutlinedTextField(
+            value = customName,
+            onValueChange = { customName = it },
+            label = { Text("Institution name") },
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth().testTag("custom_name_input"),
+          )
+          Spacer(modifier = Modifier.height(10.dp))
+        }
+
+        OutlinedTextField(
+          value = balanceInput,
+          onValueChange = { input ->
+            if (input.matches(Regex("^\\d*\\.?\\d{0,2}$"))) {
+              balanceInput = input
+            }
+          },
+          label = {
+            Text(
+              if (chosenCategory.isLiability) "Current balance owed (USD)" else "Current balance (USD)"
+            )
+          },
+          prefix = { Text("$") },
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+          singleLine = true,
+          shape = RoundedCornerShape(16.dp),
+          modifier = Modifier.fillMaxWidth().testTag("balance_input"),
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+
+        OutlinedTextField(
+          value = accountLabel,
+          onValueChange = { accountLabel = it },
+          label = { Text("Account nickname (optional)") },
+          placeholder = { Text("e.g. Sapphire Reserve, Roth IRA") },
+          singleLine = true,
+          shape = RoundedCornerShape(16.dp),
+          modifier = Modifier.fillMaxWidth().testTag("account_label_input"),
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Text(
+          text = "Category",
+          style = MaterialTheme.typography.labelLarge,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(
+          modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          AccountCategory.entries.forEach { category ->
+            FilterChip(
+              selected = chosenCategory == category,
+              onClick = { chosenCategory = category },
+              label = { Text(category.displayName) },
+            )
+          }
+        }
+        Spacer(modifier = Modifier.height(18.dp))
+
+        val parsedCents = parseDollarsToCents(balanceInput)
+        val canSave = activeName.isNotBlank() && parsedCents != null
+        Button(
+          onClick = {
+            if (canSave && parsedCents != null) {
+              onSaveAccount(activeId, activeName, accountLabel, chosenCategory, parsedCents)
+            }
+          },
+          enabled = canSave,
+          shape = RoundedCornerShape(18.dp),
+          modifier = Modifier.fillMaxWidth().height(52.dp).testTag("save_account_button"),
+        ) {
+          Text("Save account")
+        }
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EditAccountSheet(
+  account: AccountItem,
+  onDismiss: () -> Unit,
+  onUpdate: (
+    accountId: String,
+    institutionName: String,
+    accountLabel: String,
+    category: AccountCategory,
+    balanceCents: Long,
+  ) -> Unit,
+  onDelete: (String) -> Unit,
+) {
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  var nameInput by remember(account.id) { mutableStateOf(account.institutionName) }
+  var labelInput by remember(account.id) { mutableStateOf(account.accountLabel) }
+  var category by remember(account.id) { mutableStateOf(account.category) }
+  var balanceInput by remember(account.id) {
+    mutableStateOf(String.format("%.2f", account.balanceCents / 100.0))
+  }
+
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    sheetState = sheetState,
+    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+  ) {
+    Column(
+      modifier =
+        Modifier.fillMaxWidth().imePadding().padding(horizontal = 24.dp).padding(bottom = 28.dp)
+    ) {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        InstitutionLogo(
+          institutionId = account.institutionId,
+          institutionName = account.institutionName,
+          size = 46.dp,
+        )
+        Spacer(modifier = Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+          Text(text = account.institutionName, style = MaterialTheme.typography.titleLarge)
+          if (account.accountLabel.isNotBlank()) {
+            Text(
+              text = account.accountLabel,
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
+        IconButton(
+          onClick = { onDelete(account.id) },
+          modifier = Modifier.testTag("delete_account_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.DeleteOutline,
+            contentDescription = "Remove account",
+            tint = MaterialTheme.colorScheme.error,
+          )
+        }
+      }
+
+      Spacer(modifier = Modifier.height(16.dp))
+      OutlinedTextField(
+        value = balanceInput,
+        onValueChange = { input ->
+          if (input.matches(Regex("^\\d*\\.?\\d{0,2}$"))) {
+            balanceInput = input
+          }
+        },
+        label = {
+          Text(if (category.isLiability) "Current balance owed (USD)" else "Current balance (USD)")
+        },
+        prefix = { Text("$") },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        singleLine = true,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth().testTag("edit_balance_input"),
+      )
+      Spacer(modifier = Modifier.height(10.dp))
+      OutlinedTextField(
+        value = labelInput,
+        onValueChange = { labelInput = it },
+        label = { Text("Account nickname") },
+        singleLine = true,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth(),
+      )
+      Spacer(modifier = Modifier.height(12.dp))
+      Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        AccountCategory.entries.forEach { cat ->
+          FilterChip(
+            selected = category == cat,
+            onClick = { category = cat },
+            label = { Text(cat.displayName) },
+          )
+        }
+      }
+      Spacer(modifier = Modifier.height(18.dp))
+
+      val parsed = parseDollarsToCents(balanceInput)
+      Button(
+        onClick = {
+          if (parsed != null) {
+            onUpdate(account.id, nameInput, labelInput, category, parsed)
+          }
+        },
+        enabled = parsed != null,
+        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier.fillMaxWidth().height(52.dp).testTag("update_account_button"),
+      ) {
+        Text("Update balance")
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SyncSheet(
+  syncMetadata: SyncMetadata,
+  savedPassphraseHint: String,
+  isSyncing: Boolean,
+  onDismiss: () -> Unit,
+  onPickLocalFolder: () -> Unit,
+  onUnlinkLocalFolder: () -> Unit,
+  onPushLocal: (String) -> Unit,
+  onPullLocal: (String) -> Unit,
+  onDriveSync: (PendingDriveAction, String) -> Unit,
+) {
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  var passphrase by remember(savedPassphraseHint) { mutableStateOf(savedPassphraseHint) }
+  var showPassphrase by remember { mutableStateOf(false) }
+
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    sheetState = sheetState,
+    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+  ) {
+    Column(
+      modifier =
+        Modifier.fillMaxWidth()
+          .verticalScroll(rememberScrollState())
+          .imePadding()
+          .padding(horizontal = 24.dp)
+          .padding(bottom = 28.dp),
+      verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Column {
+          Text(text = "Encrypted YAML Sync", style = MaterialTheme.typography.headlineSmall)
+          Text(
+            text = "${LocalFolderSyncManager.CONFIG_FILE_NAME} · AES-256-GCM",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+        Surface(
+          shape = RoundedCornerShape(12.dp),
+          color = MaterialTheme.colorScheme.secondaryContainer,
+        ) {
+          Text(
+            text = "v${BuildConfig.APP_VERSION_NAME}",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+          )
+        }
+      }
+
+      AnimatedVisibility(visible = isSyncing) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+          Text(
+            text = "Encrypting & synchronizing YAML config...",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.primary,
+          )
+        }
+      }
+
+      OutlinedTextField(
+        value = passphrase,
+        onValueChange = { passphrase = it },
+        label = { Text("YAML encryption passphrase") },
+        placeholder = { Text("Required to encrypt & decrypt config") },
+        leadingIcon = { Icon(Icons.Rounded.Key, contentDescription = null) },
+        trailingIcon = {
+          IconButton(onClick = { showPassphrase = !showPassphrase }) {
+            Icon(
+              imageVector = if (showPassphrase) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+              contentDescription = if (showPassphrase) "Hide passphrase" else "Show passphrase",
+            )
+          }
+        },
+        visualTransformation =
+          if (showPassphrase) VisualTransformation.None else PasswordVisualTransformation(),
+        singleLine = true,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth().testTag("sync_passphrase_input"),
+      )
+
+      // Local Folder Section
+      Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+              imageVector = Icons.Rounded.FolderOpen,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.primary,
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+              Text(text = "Local folder", style = MaterialTheme.typography.titleMedium)
+              Text(
+                text = syncMetadata.localFolderName ?: "No folder linked (zero storage permissions)",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+            if (syncMetadata.localFolderUri != null) {
+              TextButton(onClick = onUnlinkLocalFolder) { Text("Unlink") }
+            }
+          }
+
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilledTonalButton(
+              onClick = onPickLocalFolder,
+              shape = RoundedCornerShape(14.dp),
+              modifier = Modifier.weight(1f).testTag("choose_folder_button"),
+            ) {
+              Text(if (syncMetadata.localFolderUri == null) "Choose folder" else "Change")
+            }
+            Button(
+              onClick = { onPushLocal(passphrase) },
+              enabled = !isSyncing && syncMetadata.localFolderUri != null && passphrase.isNotBlank(),
+              shape = RoundedCornerShape(14.dp),
+              modifier = Modifier.weight(1f).testTag("export_local_button"),
+            ) {
+              Text("Export")
+            }
+            OutlinedButton(
+              onClick = { onPullLocal(passphrase) },
+              enabled = !isSyncing && syncMetadata.localFolderUri != null && passphrase.isNotBlank(),
+              shape = RoundedCornerShape(14.dp),
+              modifier = Modifier.weight(1f).testTag("import_local_button"),
+            ) {
+              Text("Import")
+            }
+          }
+        }
+      }
+
+      // Google Drive AppData Section (drive.appdata minimal scope)
+      Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+              imageVector = Icons.Rounded.Lock,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.primary,
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+              Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(text = "Google Drive app folder", style = MaterialTheme.typography.titleMedium)
+                if (syncMetadata.driveAuthorized) {
+                  Spacer(modifier = Modifier.width(6.dp))
+                  Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = "Drive connected",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp),
+                  )
+                }
+              }
+              Text(
+                text = "Minimal drive.appdata scope · hidden app folder only",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+              onClick = { onDriveSync(PendingDriveAction.PUSH, passphrase) },
+              enabled = !isSyncing && passphrase.isNotBlank(),
+              shape = RoundedCornerShape(14.dp),
+              modifier = Modifier.weight(1f).testTag("push_drive_button"),
+            ) {
+              Icon(Icons.Rounded.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              Text("Sync up")
+            }
+            FilledTonalButton(
+              onClick = { onDriveSync(PendingDriveAction.PULL, passphrase) },
+              enabled = !isSyncing && passphrase.isNotBlank(),
+              shape = RoundedCornerShape(14.dp),
+              modifier = Modifier.weight(1f).testTag("pull_drive_button"),
+            ) {
+              Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              Text("Restore")
+            }
+          }
+        }
+      }
+
+      if (syncMetadata.lastSyncedEpochMs != null) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+        val formattedTime =
+          remember(syncMetadata.lastSyncedEpochMs) {
+            DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+              .format(Date(syncMetadata.lastSyncedEpochMs))
+          }
+        Text(
+          text = "Last encrypted sync: $formattedTime",
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          fontWeight = FontWeight.Medium,
+        )
+      }
+    }
+  }
+}
+
+private fun parseDollarsToCents(input: String): Long? {
+  val trimmed = input.trim()
+  if (trimmed.isEmpty()) return null
+  val parsed = trimmed.toDoubleOrNull() ?: return null
+  if (parsed < 0.0) return null
+  return (parsed * 100.0).roundToLong()
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Raven",
+  "description": "Minimal Material 3 Expressive finance dashboard with encrypted YAML local folder sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
