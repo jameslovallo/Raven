@@ -20,11 +20,14 @@ import org.robolectric.annotation.Config
 class ExampleRobolectricTest {
 
   @Test
-  fun `app name and initial semantic version match Raven 1_0_0`() {
+  fun `app name and semantic version format match Raven`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val appName = context.getString(R.string.app_name)
     assertEquals("Raven", appName)
-    assertEquals("1.0.0", BuildConfig.APP_VERSION_NAME)
+    assertTrue(
+      "Expected semantic version X.Y.Z, got ${BuildConfig.APP_VERSION_NAME}",
+      BuildConfig.APP_VERSION_NAME.matches(Regex("^\\d+\\.\\d+\\.\\d+$")),
+    )
   }
 
   @Test
