@@ -1,18 +1,23 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -66,6 +71,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.data.model.AccountCategory
@@ -678,12 +684,14 @@ fun EditAccountSheet(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SyncSheet(
+fun SettingsSheet(
+  accounts: List<AccountItem>,
   syncMetadata: SyncMetadata,
   liveConnectionCount: Int,
   savedPassphraseHint: String,
   isSyncing: Boolean,
   onDismiss: () -> Unit,
+  onDeleteAccount: (String) -> Unit,
   onPickLocalFolder: () -> Unit,
   onUnlinkLocalFolder: () -> Unit,
   onPushLocal: (String) -> Unit,
@@ -693,6 +701,8 @@ fun SyncSheet(
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   var passphrase by remember(savedPassphraseHint) { mutableStateOf(savedPassphraseHint) }
   var showPassphrase by remember { mutableStateOf(false) }
+  val sortedAccounts =
+    remember(accounts) { accounts.sortedBy { it.institutionName.lowercase() } }
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
@@ -704,9 +714,10 @@ fun SyncSheet(
         Modifier.fillMaxWidth()
           .verticalScroll(rememberScrollState())
           .imePadding()
+          .windowInsetsPadding(WindowInsets.navigationBars)
           .padding(horizontal = 24.dp)
           .padding(bottom = 28.dp),
-      verticalArrangement = Arrangement.spacedBy(14.dp),
+      verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
       Row(
         modifier = Modifier.fillMaxWidth(),
@@ -714,10 +725,10 @@ fun SyncSheet(
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Column {
-          Text(text = "Encrypted YAML Sync", style = MaterialTheme.typography.headlineSmall)
+          Text(text = "Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
           Text(
-            text = "${LocalFolderSyncManager.CONFIG_FILE_NAME} · $liveConnectionCount live connection(s)",
-            style = MaterialTheme.typography.labelMedium,
+            text = "Accounts & encrypted backup",
+            style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
         }
@@ -748,165 +759,271 @@ fun SyncSheet(
         }
       }
 
-      OutlinedTextField(
-        value = passphrase,
-        onValueChange = { passphrase = it },
-        label = { Text("YAML encryption passphrase") },
-        placeholder = { Text("Encrypts accounts & live connection tokens") },
-        leadingIcon = { Icon(Icons.Rounded.Key, contentDescription = null) },
-        trailingIcon = {
-          IconButton(onClick = { showPassphrase = !showPassphrase }) {
-            Icon(
-              imageVector =
-                if (showPassphrase) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-              contentDescription = if (showPassphrase) "Hide passphrase" else "Show passphrase",
-            )
-          }
-        },
-        visualTransformation =
-          if (showPassphrase) VisualTransformation.None else PasswordVisualTransformation(),
-        singleLine = true,
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier.fillMaxWidth().testTag("sync_passphrase_input"),
-      )
-
-      // Local Folder Section
-      Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier.fillMaxWidth(),
-      ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-              imageVector = Icons.Rounded.FolderOpen,
-              contentDescription = null,
-              tint = MaterialTheme.colorScheme.primary,
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
-              Text(text = "Local folder", style = MaterialTheme.typography.titleMedium)
+      // SECTION 1: Connected Accounts
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+          text = "Connected Accounts",
+          style = MaterialTheme.typography.titleMedium,
+          fontWeight = FontWeight.SemiBold,
+          color = MaterialTheme.colorScheme.primary,
+        )
+        Surface(
+          shape = RoundedCornerShape(22.dp),
+          color = MaterialTheme.colorScheme.surfaceContainerLow,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          if (sortedAccounts.isEmpty()) {
+            Box(
+              modifier = Modifier.fillMaxWidth().padding(24.dp),
+              contentAlignment = Alignment.Center,
+            ) {
               Text(
-                text =
-                  syncMetadata.localFolderName ?: "No folder linked (zero storage permissions)",
+                text = "No accounts added yet",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
             }
-            if (syncMetadata.localFolderUri != null) {
-              TextButton(onClick = onUnlinkLocalFolder) { Text("Unlink") }
-            }
-          }
-
-          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilledTonalButton(
-              onClick = onPickLocalFolder,
-              shape = RoundedCornerShape(14.dp),
-              modifier = Modifier.weight(1f).testTag("choose_folder_button"),
-            ) {
-              Text(if (syncMetadata.localFolderUri == null) "Choose folder" else "Change")
-            }
-            Button(
-              onClick = { onPushLocal(passphrase) },
-              enabled = !isSyncing && syncMetadata.localFolderUri != null && passphrase.isNotBlank(),
-              shape = RoundedCornerShape(14.dp),
-              modifier = Modifier.weight(1f).testTag("export_local_button"),
-            ) {
-              Text("Export")
-            }
-            OutlinedButton(
-              onClick = { onPullLocal(passphrase) },
-              enabled = !isSyncing && syncMetadata.localFolderUri != null && passphrase.isNotBlank(),
-              shape = RoundedCornerShape(14.dp),
-              modifier = Modifier.weight(1f).testTag("import_local_button"),
-            ) {
-              Text("Import")
-            }
-          }
-        }
-      }
-
-      // Google Drive AppData Section
-      Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier.fillMaxWidth(),
-      ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-              imageVector = Icons.Rounded.Lock,
-              contentDescription = null,
-              tint = MaterialTheme.colorScheme.primary,
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
-              Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(text = "Google Drive app folder", style = MaterialTheme.typography.titleMedium)
-                if (syncMetadata.driveAuthorized) {
-                  Spacer(modifier = Modifier.width(6.dp))
-                  Icon(
-                    imageVector = Icons.Rounded.CheckCircle,
-                    contentDescription = "Drive connected",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(16.dp),
+          } else {
+            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+              sortedAccounts.forEachIndexed { index, account ->
+                Row(
+                  modifier =
+                    Modifier.fillMaxWidth()
+                      .padding(horizontal = 16.dp, vertical = 10.dp)
+                      .testTag("settings_account_row_${account.id}"),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                  Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f),
+                  ) {
+                    InstitutionLogo(
+                      institutionId = account.institutionId,
+                      institutionName = account.institutionName,
+                      size = 36.dp,
+                      logoBase64 = account.logoBase64,
+                      logoUrl = account.logoUrl,
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                      Text(
+                        text = account.institutionName,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                      if (account.accountLabel.isNotBlank()) {
+                        Text(
+                          text = account.accountLabel,
+                          style = MaterialTheme.typography.bodyMedium,
+                          color = MaterialTheme.colorScheme.onSurfaceVariant,
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis,
+                        )
+                      }
+                    }
+                  }
+                  Spacer(modifier = Modifier.width(8.dp))
+                  IconButton(
+                    onClick = { onDeleteAccount(account.id) },
+                    modifier = Modifier.testTag("remove_account_${account.id}"),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Rounded.DeleteOutline,
+                      contentDescription = "Remove account",
+                      tint = MaterialTheme.colorScheme.error,
+                    )
+                  }
+                }
+                if (index < sortedAccounts.lastIndex) {
+                  HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
                   )
                 }
               }
-              Text(
-                text = "Minimal drive.appdata scope · hidden app folder only",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-            }
-          }
-
-          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
-              onClick = { onDriveSync(PendingDriveAction.PUSH, passphrase) },
-              enabled = !isSyncing && passphrase.isNotBlank(),
-              shape = RoundedCornerShape(14.dp),
-              modifier = Modifier.weight(1f).testTag("push_drive_button"),
-            ) {
-              Icon(
-                Icons.Rounded.CloudUpload,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-              )
-              Spacer(modifier = Modifier.width(6.dp))
-              Text("Sync up")
-            }
-            FilledTonalButton(
-              onClick = { onDriveSync(PendingDriveAction.PULL, passphrase) },
-              enabled = !isSyncing && passphrase.isNotBlank(),
-              shape = RoundedCornerShape(14.dp),
-              modifier = Modifier.weight(1f).testTag("pull_drive_button"),
-            ) {
-              Icon(
-                Icons.Rounded.CloudDownload,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-              )
-              Spacer(modifier = Modifier.width(6.dp))
-              Text("Restore")
             }
           }
         }
       }
 
-      if (syncMetadata.lastSyncedEpochMs != null) {
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-        val formattedTime =
-          remember(syncMetadata.lastSyncedEpochMs) {
-            DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
-              .format(Date(syncMetadata.lastSyncedEpochMs))
-          }
+      // SECTION 2: Encrypted Backup & Sync
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-          text = "Last encrypted sync: $formattedTime",
-          style = MaterialTheme.typography.bodyMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          fontWeight = FontWeight.Medium,
+          text = "Encrypted Backup & Sync",
+          style = MaterialTheme.typography.titleMedium,
+          fontWeight = FontWeight.SemiBold,
+          color = MaterialTheme.colorScheme.primary,
         )
+
+        OutlinedTextField(
+          value = passphrase,
+          onValueChange = { passphrase = it },
+          label = { Text("YAML encryption passphrase") },
+          placeholder = { Text("Encrypts accounts & live connection tokens") },
+          leadingIcon = { Icon(Icons.Rounded.Key, contentDescription = null) },
+          trailingIcon = {
+            IconButton(onClick = { showPassphrase = !showPassphrase }) {
+              Icon(
+                imageVector =
+                  if (showPassphrase) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                contentDescription = if (showPassphrase) "Hide passphrase" else "Show passphrase",
+              )
+            }
+          },
+          visualTransformation =
+            if (showPassphrase) VisualTransformation.None else PasswordVisualTransformation(),
+          singleLine = true,
+          shape = RoundedCornerShape(16.dp),
+          modifier = Modifier.fillMaxWidth().testTag("sync_passphrase_input"),
+        )
+
+        Spacer(modifier = Modifier.height(2.dp))
+
+        // Local Folder Card
+        Surface(
+          shape = RoundedCornerShape(22.dp),
+          color = MaterialTheme.colorScheme.surfaceContainerLow,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Icon(
+                imageVector = Icons.Rounded.FolderOpen,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+              )
+              Spacer(modifier = Modifier.width(10.dp))
+              Column(modifier = Modifier.weight(1f)) {
+                Text(text = "Local folder", style = MaterialTheme.typography.titleMedium)
+                Text(
+                  text =
+                    syncMetadata.localFolderName ?: "No folder linked (zero storage permissions)",
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              if (syncMetadata.localFolderUri != null) {
+                TextButton(onClick = onUnlinkLocalFolder) { Text("Unlink") }
+              }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              FilledTonalButton(
+                onClick = onPickLocalFolder,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.weight(1f).testTag("choose_folder_button"),
+              ) {
+                Text(if (syncMetadata.localFolderUri == null) "Choose folder" else "Change")
+              }
+              Button(
+                onClick = { onPushLocal(passphrase) },
+                enabled = !isSyncing && syncMetadata.localFolderUri != null && passphrase.isNotBlank(),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.weight(1f).testTag("export_local_button"),
+              ) {
+                Text("Export")
+              }
+              OutlinedButton(
+                onClick = { onPullLocal(passphrase) },
+                enabled = !isSyncing && syncMetadata.localFolderUri != null && passphrase.isNotBlank(),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.weight(1f).testTag("import_local_button"),
+              ) {
+                Text("Import")
+              }
+            }
+          }
+        }
+
+        // Google Drive AppData Card
+        Surface(
+          shape = RoundedCornerShape(22.dp),
+          color = MaterialTheme.colorScheme.surfaceContainerLow,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Icon(
+                imageVector = Icons.Rounded.Lock,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+              )
+              Spacer(modifier = Modifier.width(10.dp))
+              Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                  Text(text = "Google Drive app folder", style = MaterialTheme.typography.titleMedium)
+                  if (syncMetadata.driveAuthorized) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Icon(
+                      imageVector = Icons.Rounded.CheckCircle,
+                      contentDescription = "Drive connected",
+                      tint = MaterialTheme.colorScheme.primary,
+                      modifier = Modifier.size(16.dp),
+                    )
+                  }
+                }
+                Text(
+                  text = "Minimal drive.appdata scope · hidden app folder only",
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              Button(
+                onClick = { onDriveSync(PendingDriveAction.PUSH, passphrase) },
+                enabled = !isSyncing && passphrase.isNotBlank(),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.weight(1f).testTag("push_drive_button"),
+              ) {
+                Icon(
+                  Icons.Rounded.CloudUpload,
+                  contentDescription = null,
+                  modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Sync up")
+              }
+              FilledTonalButton(
+                onClick = { onDriveSync(PendingDriveAction.PULL, passphrase) },
+                enabled = !isSyncing && passphrase.isNotBlank(),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.weight(1f).testTag("pull_drive_button"),
+              ) {
+                Icon(
+                  Icons.Rounded.CloudDownload,
+                  contentDescription = null,
+                  modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Restore")
+              }
+            }
+          }
+        }
+
+        if (syncMetadata.lastSyncedEpochMs != null) {
+          Spacer(modifier = Modifier.height(4.dp))
+          val formattedTime =
+            remember(syncMetadata.lastSyncedEpochMs) {
+              DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+                .format(Date(syncMetadata.lastSyncedEpochMs))
+            }
+          Text(
+            text = "Last encrypted sync: $formattedTime",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = FontWeight.Medium,
+          )
+        }
       }
     }
   }
