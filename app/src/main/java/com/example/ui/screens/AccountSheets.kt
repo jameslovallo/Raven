@@ -2,22 +2,29 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import com.example.ui.components.AppInfo
+import com.example.ui.components.drawableToImageBitmap
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -1035,4 +1042,98 @@ private fun parseDollarsToCents(input: String): Long? {
   val parsed = trimmed.toDoubleOrNull() ?: return null
   if (parsed < 0.0) return null
   return (parsed * 100.0).roundToLong()
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AppPickerSheet(
+  institutionName: String,
+  installedApps: List<AppInfo>,
+  onSelectApp: (String) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  var searchQuery by remember { mutableStateOf("") }
+  val filteredApps =
+    remember(installedApps, searchQuery) {
+      if (searchQuery.isBlank()) {
+        installedApps
+      } else {
+        installedApps.filter {
+          it.appName.contains(searchQuery, ignoreCase = true) ||
+            it.packageName.contains(searchQuery, ignoreCase = true)
+        }
+      }
+    }
+
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    sheetState = sheetState,
+    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+  ) {
+    Column(
+      modifier =
+        Modifier.fillMaxWidth()
+          .windowInsetsPadding(WindowInsets.navigationBars)
+          .padding(horizontal = 24.dp)
+          .padding(bottom = 28.dp),
+      verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+      Text(
+        text = "Connect App for $institutionName",
+        style = MaterialTheme.typography.headlineSmall,
+        fontWeight = FontWeight.Bold,
+      )
+      Text(
+        text = "Choose an app to link and use its icon",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+
+      OutlinedTextField(
+        value = searchQuery,
+        onValueChange = { searchQuery = it },
+        placeholder = { Text("Search apps...") },
+        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+        singleLine = true,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth(),
+      )
+
+      LazyColumn(
+        modifier = Modifier.fillMaxWidth().heightIn(max = 400.dp),
+        contentPadding = PaddingValues(vertical = 4.dp),
+      ) {
+        items(filteredApps, key = { it.packageName }) { app ->
+          Row(
+            modifier =
+              Modifier.fillMaxWidth()
+                .clickable { onSelectApp(app.packageName) }
+                .padding(vertical = 10.dp, horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            val imageBitmap = remember(app.icon) { drawableToImageBitmap(app.icon) }
+            Image(
+              bitmap = imageBitmap,
+              contentDescription = null,
+              modifier = Modifier.size(40.dp).clip(CircleShape),
+            )
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = app.appName,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+              )
+              Text(
+                text = app.packageName,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+        }
+      }
+    }
+  }
 }

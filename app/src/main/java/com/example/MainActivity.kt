@@ -10,6 +10,7 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ui.RavenViewModel
@@ -28,6 +29,7 @@ class MainActivity : ComponentActivity() {
       RavenTheme {
         val viewModel: RavenViewModel = viewModel()
         val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+        val context = LocalContext.current
 
         val folderPickerLauncher =
           rememberLauncherForActivityResult(
@@ -105,6 +107,12 @@ class MainActivity : ComponentActivity() {
           onPullLocal = viewModel::pullLocalEncryptedYaml,
           onDriveSync = viewModel::startDriveSync,
           onClearMessages = viewModel::clearMessages,
+          onHandleInstitutionClick = { id, name, domain, cb ->
+            viewModel.handleInstitutionClick(context, id, name, domain, cb)
+          },
+          onLinkApp = { id, pkg ->
+            viewModel.linkAppToInstitution(id, pkg, context)
+          },
         )
       }
     }

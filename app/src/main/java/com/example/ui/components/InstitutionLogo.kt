@@ -96,6 +96,7 @@ fun InstitutionLogo(
   accessibilityLabel: String = institutionName,
   logoBase64: String? = null,
   logoUrl: String? = null,
+  linkedPackageName: String? = null,
 ) {
   val context = LocalContext.current
   val brand = InstitutionCatalog.findById(institutionId)
@@ -109,6 +110,16 @@ fun InstitutionLogo(
         .take(2)
         .joinToString("") { it.first().uppercaseChar().toString() }
         .ifEmpty { "IN" }
+
+  val linkedAppBitmap =
+    remember(linkedPackageName, context) {
+      linkedPackageName?.let { pkg ->
+        runCatching {
+          val drawable = context.packageManager.getApplicationIcon(pkg)
+          drawableToImageBitmap(drawable)
+        }.getOrNull()
+      }
+    }
 
   val plaidBitmap: ImageBitmap? =
     remember(logoBase64) {
@@ -135,11 +146,18 @@ fun InstitutionLogo(
       modifier
         .size(size)
         .clip(CircleShape)
-        .background(if (plaidBitmap != null || remoteLoaded) Color.White else bgColor)
+        .background(if (linkedAppBitmap != null || plaidBitmap != null || remoteLoaded) Color.White else bgColor)
         .semantics { contentDescription = accessibilityLabel },
     contentAlignment = Alignment.Center,
   ) {
-    if (plaidBitmap != null) {
+    if (linkedAppBitmap != null) {
+      Image(
+        bitmap = linkedAppBitmap,
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = Modifier.fillMaxSize(),
+      )
+    } else if (plaidBitmap != null) {
       Image(
         bitmap = plaidBitmap,
         contentDescription = null,

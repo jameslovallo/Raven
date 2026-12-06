@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.app.Application
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
@@ -20,6 +21,10 @@ import com.example.data.model.groupAccountsByCategory
 import com.example.data.repository.RavenRepository
 import com.example.data.sync.GoogleDriveAppDataSyncManager
 import com.example.data.sync.PlaidProductFocus
+import com.example.ui.components.AppInfo
+import com.example.ui.components.getInstalledLauncherApps
+import com.example.ui.components.inferAppForInstitution
+import com.example.ui.components.launchApp
 import com.google.android.gms.auth.api.identity.AuthorizationResult
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -53,6 +58,7 @@ data class RavenUiState(
   val pendingDriveResolution: AuthorizationResult? = null,
   val pendingPlaidLinkToken: String? = null,
   val savedPassphraseHint: String = "",
+  val linkedApps: Map<String, String> = emptyMap(),
 )
 
 class RavenViewModel(application: Application) : AndroidViewModel(application) {
@@ -88,6 +94,7 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
         plaidLinkTokenFlow,
         passphraseHintFlow,
         selectedSectionFlow,
+        repository.linkedAppsFlow,
       ) { values ->
         val loading = values[0] as Boolean
         @Suppress("UNCHECKED_CAST")
@@ -103,6 +110,8 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
         val plaidToken = values[9] as String?
         val passphrase = values[10] as String
         val selectedSection = values[11] as DashboardSection
+        @Suppress("UNCHECKED_CAST")
+        val linkedApps = values[12] as Map<String, String>
 
         RavenUiState(
           isLoading = loading,
@@ -122,6 +131,7 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
           pendingDriveResolution = resolution,
           pendingPlaidLinkToken = plaidToken,
           savedPassphraseHint = passphrase,
+          linkedApps = linkedApps,
         )
       }
       .stateIn(
@@ -129,6 +139,39 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = RavenUiState(),
       )
+
+  fun handleInstitutionClick(
+    context: Context,
+    institutionId: String,
+    institutionName: String,
+    domain: String?,
+    onShowAppPicker: (List<AppInfo>) -> Unit,
+  ) {
+    viewModelScope.launch {
+      val currentLinked = uiState.value.linkedApps[institutionId]
+      if (currentLinked != null && launchApp(context, currentLinked)) {
+        return@launch
+      }
+      val inferred = inferAppForInstitution(context, institutionName, domain)
+      if (inferred != null) {
+        val updated = uiState.value.linkedApps + (institutionId to inferred)
+        repository.saveLinkedApps(updated)
+        if (launchApp(context, inferred)) {
+          return@launch
+        }
+      }
+      val installed = getInstalledLauncherApps(context)
+      onShowAppPicker(installed)
+    }
+  }
+
+  fun linkAppToInstitution(institutionId: String, packageName: String, context: Context) {
+    viewModelScope.launch {
+      val updated = uiState.value.linkedApps + (institutionId to packageName)
+      repository.saveLinkedApps(updated)
+      launchApp(context, packageName)
+    }
+  }
 
   init {
     viewModelScope.launch {
