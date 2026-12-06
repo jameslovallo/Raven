@@ -55,6 +55,7 @@ object YamlCryptoEngine {
           "externalAccountId" to (account.externalAccountId ?: ""),
           "logoBase64" to (account.logoBase64 ?: ""),
           "logoUrl" to (account.logoUrl ?: ""),
+          "isHidden" to account.isHidden,
         )
       }
     val connectionMaps =
@@ -133,6 +134,7 @@ object YamlCryptoEngine {
           externalAccountId = externalAccountId,
           logoBase64 = logoBase64,
           logoUrl = logoUrl,
+          isHidden = entry["isHidden"] as? Boolean ?: false,
         )
       }
 

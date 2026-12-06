@@ -22,6 +22,7 @@ import com.example.data.sync.LocalFolderSyncManager
 import com.example.data.sync.PlaidClient
 import com.example.data.sync.SimpleFinClient
 import com.example.data.sync.mergeProviderAccounts
+import com.example.ui.components.migrateInstitutionLinksToAccounts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -47,6 +48,7 @@ class RavenRepository(private val context: Context) {
     val LAST_SYNCED_MS = longPreferencesKey("last_synced_ms")
     val ENCRYPTED_PASSPHRASE = stringPreferencesKey("encrypted_passphrase")
     val LINKED_APPS_JSON = stringPreferencesKey("linked_apps_json")
+    val LINKED_APPS_BY_ACCOUNT_JSON = stringPreferencesKey("linked_apps_by_account_json")
   }
 
   val syncMetadataFlow: Flow<SyncMetadata> =
@@ -61,27 +63,52 @@ class RavenRepository(private val context: Context) {
       )
     }
 
+  /** Linked app package per account id (`""` = the user explicitly removed the link). */
   val linkedAppsFlow: Flow<Map<String, String>> =
     context.ravenSyncDataStore.data.map { prefs ->
-      val json = prefs[Keys.LINKED_APPS_JSON] ?: return@map emptyMap<String, String>()
-      runCatching {
-        val moshi = com.squareup.moshi.Moshi.Builder().add(com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory()).build()
-        val type = com.squareup.moshi.Types.newParameterizedType(Map::class.java, String::class.java, String::class.java)
-        val adapter = moshi.adapter<Map<String, String>>(type)
-        adapter.fromJson(json) ?: emptyMap()
-      }.getOrDefault(emptyMap())
+      parseLinkedApps(prefs[Keys.LINKED_APPS_BY_ACCOUNT_JSON])
     }
 
   suspend fun saveLinkedApps(linkedApps: Map<String, String>) =
     withContext(Dispatchers.IO) {
-      val moshi = com.squareup.moshi.Moshi.Builder().add(com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory()).build()
-      val type = com.squareup.moshi.Types.newParameterizedType(Map::class.java, String::class.java, String::class.java)
-      val adapter = moshi.adapter<Map<String, String>>(type)
-      val json = adapter.toJson(linkedApps)
+      val json = linkedAppsAdapter().toJson(linkedApps)
       context.ravenSyncDataStore.edit { prefs ->
-        prefs[Keys.LINKED_APPS_JSON] = json
+        prefs[Keys.LINKED_APPS_BY_ACCOUNT_JSON] = json
       }
     }
+
+  /**
+   * One-time migration from the old per-institution links (`linked_apps_json`) to per-account links.
+   * Safe to call on every launch: it does nothing once the per-account store exists.
+   */
+  suspend fun migrateLinkedAppsToAccounts(accounts: List<AccountItem>) =
+    withContext(Dispatchers.IO) {
+      context.ravenSyncDataStore.edit { prefs ->
+        if (prefs[Keys.LINKED_APPS_BY_ACCOUNT_JSON] != null) return@edit
+        val legacy = parseLinkedApps(prefs[Keys.LINKED_APPS_JSON])
+        val migrated = migrateInstitutionLinksToAccounts(legacy, accounts)
+        prefs[Keys.LINKED_APPS_BY_ACCOUNT_JSON] = linkedAppsAdapter().toJson(migrated)
+      }
+    }
+
+  private fun linkedAppsAdapter(): com.squareup.moshi.JsonAdapter<Map<String, String>> {
+    val moshi =
+      com.squareup.moshi.Moshi.Builder()
+        .add(com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory())
+        .build()
+    val type =
+      com.squareup.moshi.Types.newParameterizedType(
+        Map::class.java,
+        String::class.java,
+        String::class.java,
+      )
+    return moshi.adapter(type)
+  }
+
+  private fun parseLinkedApps(json: String?): Map<String, String> {
+    if (json.isNullOrBlank()) return emptyMap()
+    return runCatching { linkedAppsAdapter().fromJson(json) ?: emptyMap() }.getOrDefault(emptyMap())
+  }
 
   suspend fun loadPayload(): RavenConfigPayload =
     withContext(Dispatchers.IO) { vaultStorage.loadPayload() }

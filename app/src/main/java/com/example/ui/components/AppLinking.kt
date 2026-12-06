@@ -6,11 +6,16 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import com.example.data.model.AccountItem
 
 data class AppInfo(
   val packageName: String,
@@ -18,20 +23,54 @@ data class AppInfo(
   val icon: Drawable,
 )
 
-fun drawableToImageBitmap(drawable: Drawable): ImageBitmap {
-  if (drawable is BitmapDrawable && drawable.bitmap != null) {
-    return drawable.bitmap.asImageBitmap()
-  }
-  val bitmap = Bitmap.createBitmap(
-    drawable.intrinsicWidth.coerceAtLeast(1),
-    drawable.intrinsicHeight.coerceAtLeast(1),
-    Bitmap.Config.ARGB_8888,
-  )
+/**
+ * Renders [drawable] at exactly [sizePx] x [sizePx] device pixels. Rasterising at the size it will be
+ * shown (instead of at the icon's intrinsic size and letting Compose rescale it) keeps adaptive and
+ * vector icons crisp with no jagged edges. A copy of the drawable is used so its shared bounds are not
+ * modified.
+ */
+fun drawableToCrispImageBitmap(drawable: Drawable, sizePx: Int): ImageBitmap {
+  val size = sizePx.coerceAtLeast(1)
+  val target = drawable.constantState?.newDrawable()?.mutate() ?: drawable
+  val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
   val canvas = Canvas(bitmap)
-  drawable.setBounds(0, 0, canvas.width, canvas.height)
-  drawable.draw(canvas)
+  target.setBounds(0, 0, size, size)
+  target.draw(canvas)
   return bitmap.asImageBitmap()
 }
+
+/** The launcher icon of [packageName] rendered crisply at [size], or null if it is not installed. */
+@Composable
+fun rememberAppIconBitmap(packageName: String?, size: Dp): ImageBitmap? {
+  val context = LocalContext.current
+  val sizePx = with(LocalDensity.current) { size.roundToPx() }
+  return remember(packageName, sizePx) {
+    packageName?.takeIf { it.isNotBlank() }?.let { pkg ->
+      runCatching {
+        drawableToCrispImageBitmap(context.packageManager.getApplicationIcon(pkg), sizePx)
+      }.getOrNull()
+    }
+  }
+}
+
+/** Renders an already-loaded app icon crisply at [size]. */
+@Composable
+fun rememberDrawableBitmap(drawable: Drawable, size: Dp): ImageBitmap {
+  val sizePx = with(LocalDensity.current) { size.roundToPx() }
+  return remember(drawable, sizePx) { drawableToCrispImageBitmap(drawable, sizePx) }
+}
+
+/**
+ * Converts the old per-institution app links (keyed by institution id) into per-account links.
+ * Every account whose institution had a link (or an explicit "no app" choice) inherits it.
+ */
+fun migrateInstitutionLinksToAccounts(
+  institutionLinks: Map<String, String>,
+  accounts: List<AccountItem>,
+): Map<String, String> =
+  accounts
+    .mapNotNull { account -> institutionLinks[account.institutionId]?.let { account.id to it } }
+    .toMap()
 
 private fun ApplicationInfo.isUserInstalled(includeUpdatedSystemApps: Boolean): Boolean {
   val isSystem = (flags and ApplicationInfo.FLAG_SYSTEM) != 0

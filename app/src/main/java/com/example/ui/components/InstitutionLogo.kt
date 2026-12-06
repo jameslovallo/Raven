@@ -23,6 +23,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
@@ -111,15 +112,7 @@ fun InstitutionLogo(
         .joinToString("") { it.first().uppercaseChar().toString() }
         .ifEmpty { "IN" }
 
-  val linkedAppBitmap =
-    remember(linkedPackageName, context) {
-      linkedPackageName?.let { pkg ->
-        runCatching {
-          val drawable = context.packageManager.getApplicationIcon(pkg)
-          drawableToImageBitmap(drawable)
-        }.getOrNull()
-      }
-    }
+  val linkedAppBitmap = rememberAppIconBitmap(linkedPackageName, size)
 
   val plaidBitmap: ImageBitmap? =
     remember(logoBase64) {
@@ -155,6 +148,7 @@ fun InstitutionLogo(
         bitmap = linkedAppBitmap,
         contentDescription = null,
         contentScale = ContentScale.Crop,
+        filterQuality = FilterQuality.High,
         modifier = Modifier.fillMaxSize(),
       )
     } else if (plaidBitmap != null) {
@@ -162,6 +156,7 @@ fun InstitutionLogo(
         bitmap = plaidBitmap,
         contentDescription = null,
         contentScale = ContentScale.Fit,
+        filterQuality = FilterQuality.High,
         modifier = Modifier.fillMaxSize(0.86f),
       )
     } else {
@@ -176,6 +171,7 @@ fun InstitutionLogo(
           model = ImageRequest.Builder(context).data(resolvedUrl).crossfade(true).build(),
           contentDescription = null,
           contentScale = ContentScale.Crop,
+          filterQuality = FilterQuality.High,
           onSuccess = { remoteLoaded = true },
           onError = { remoteLoaded = false },
           modifier = Modifier.fillMaxSize(),

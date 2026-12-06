@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.ResolveInfo
 import androidx.test.core.app.ApplicationProvider
+import com.example.ui.components.drawableToCrispImageBitmap
 import com.example.ui.components.getInstalledLauncherApps
 import com.example.ui.components.isAppLaunchable
 import org.junit.Assert.assertEquals
@@ -57,6 +58,21 @@ class AppLinkingTest {
       listOf("alpha Credit Union", "Gmail", "Zeta Bank"),
       apps.map { it.appName },
     )
+  }
+
+  @Test
+  fun `icons are rasterised at exactly the requested pixel size`() {
+    val drawable =
+      android.graphics.drawable.GradientDrawable().apply {
+        shape = android.graphics.drawable.GradientDrawable.OVAL
+        setColor(android.graphics.Color.RED)
+        setSize(512, 512)
+      }
+    val bitmap = drawableToCrispImageBitmap(drawable, 120)
+    assertEquals(120, bitmap.width)
+    assertEquals(120, bitmap.height)
+    // The shared drawable's bounds must not be modified.
+    assertEquals(0, drawable.bounds.width())
   }
 
   @Test
