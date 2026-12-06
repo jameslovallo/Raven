@@ -13,7 +13,14 @@ enum class AccountCategory(
   CHECKING("Checking", 0, false),
   SAVINGS("Savings", 1, false),
   CREDIT_CARDS("Credit Cards", 2, true),
-  RETIREMENT("Retirement", 3, false),
+  LOANS_MORTGAGE("Loans & Mortgage", 3, true),
+  RETIREMENT("Retirement", 4, false),
+}
+
+enum class SyncProvider {
+  MANUAL,
+  PLAID,
+  SIMPLEFIN,
 }
 
 data class InstitutionBrand(
@@ -23,6 +30,16 @@ data class InstitutionBrand(
   val defaultCategory: AccountCategory,
   val brandColorHex: Long,
   val accentColorHex: Long,
+  val aliases: List<String> = emptyList(),
+)
+
+data class LinkedConnection(
+  val id: String = UUID.randomUUID().toString(),
+  val provider: SyncProvider,
+  val institutionId: String,
+  val institutionName: String,
+  val credential: String,
+  val lastSyncedEpochMs: Long = System.currentTimeMillis(),
 )
 
 data class AccountItem(
@@ -34,6 +51,9 @@ data class AccountItem(
   val balanceCents: Long,
   val currency: String = "USD",
   val updatedAtEpochMs: Long = System.currentTimeMillis(),
+  val provider: SyncProvider = SyncProvider.MANUAL,
+  val connectionId: String? = null,
+  val externalAccountId: String? = null,
 )
 
 data class CategoryGroup(
@@ -54,32 +74,180 @@ data class SyncMetadata(
 object InstitutionCatalog {
   val institutions: List<InstitutionBrand> =
     listOf(
-      // Checking & Everyday Banking
+      // Credit Unions & Checking
+      InstitutionBrand(
+        id = "msufcu",
+        name = "MSU Federal Credit Union",
+        shortCode = "MSU",
+        defaultCategory = AccountCategory.CHECKING,
+        brandColorHex = 0xFF18453B,
+        accentColorHex = 0xFFFFFFFF,
+        aliases = listOf("michigan state", "msufcu", "msu federal"),
+      ),
+      InstitutionBrand(
+        id = "lake_trust",
+        name = "Lake Trust Credit Union",
+        shortCode = "LT",
+        defaultCategory = AccountCategory.CHECKING,
+        brandColorHex = 0xFF006B77,
+        accentColorHex = 0xFFA6E3E9,
+        aliases = listOf("lake trust"),
+      ),
       InstitutionBrand("chase", "Chase", "CH", AccountCategory.CHECKING, 0xFF117ACA, 0xFFFFFFFF),
-      InstitutionBrand("bofa", "Bank of America", "BA", AccountCategory.CHECKING, 0xFF012169, 0xFFE31837),
-      InstitutionBrand("wells_fargo", "Wells Fargo", "WF", AccountCategory.CHECKING, 0xFFD71E28, 0xFFFFCD41),
+      InstitutionBrand(
+        "bofa",
+        "Bank of America",
+        "BA",
+        AccountCategory.CHECKING,
+        0xFF012169,
+        0xFFE31837,
+        aliases = listOf("bank of america", "bofa"),
+      ),
+      InstitutionBrand(
+        "wells_fargo",
+        "Wells Fargo",
+        "WF",
+        AccountCategory.CHECKING,
+        0xFFD71E28,
+        0xFFFFCD41,
+      ),
       InstitutionBrand("citi", "Citibank", "CT", AccountCategory.CHECKING, 0xFF003B70, 0xFFEE1C25),
-      InstitutionBrand("us_bank", "U.S. Bank", "US", AccountCategory.CHECKING, 0xFF0C2074, 0xFFD62B1F),
+      InstitutionBrand(
+        "us_bank",
+        "U.S. Bank",
+        "US",
+        AccountCategory.CHECKING,
+        0xFF0C2074,
+        0xFFD62B1F,
+        aliases = listOf("u.s. bank", "us bank", "usbank"),
+      ),
 
-      // Savings & Cash Management
+      // Savings
       InstitutionBrand("ally", "Ally Bank", "AL", AccountCategory.SAVINGS, 0xFF5D2170, 0xFFFFFFFF),
       InstitutionBrand("marcus", "Marcus", "MG", AccountCategory.SAVINGS, 0xFF1A1F2B, 0xFF7FA3D6),
       InstitutionBrand("sofi", "SoFi", "SF", AccountCategory.SAVINGS, 0xFF00A2C7, 0xFFFFFFFF),
-      InstitutionBrand("wealthfront_cash", "Wealthfront Cash", "WF", AccountCategory.SAVINGS, 0xFF4840BB, 0xFFFFFFFF),
+      InstitutionBrand(
+        "wealthfront_cash",
+        "Wealthfront",
+        "WF",
+        AccountCategory.SAVINGS,
+        0xFF4840BB,
+        0xFFFFFFFF,
+      ),
 
       // Credit Cards
-      InstitutionBrand("amex", "American Express", "AX", AccountCategory.CREDIT_CARDS, 0xFF006FCF, 0xFFFFFFFF),
-      InstitutionBrand("capital_one", "Capital One", "C1", AccountCategory.CREDIT_CARDS, 0xFF004977, 0xFFD03027),
-      InstitutionBrand("discover", "Discover", "DC", AccountCategory.CREDIT_CARDS, 0xFF23232F, 0xFFFF6000),
-      InstitutionBrand("apple_card", "Apple Card", "AC", AccountCategory.CREDIT_CARDS, 0xFF2C2C2E, 0xFFF5F5F7),
+      InstitutionBrand(
+        id = "aaa_us_bank",
+        name = "AAA Daily Advantage (U.S. Bank)",
+        shortCode = "AAA",
+        defaultCategory = AccountCategory.CREDIT_CARDS,
+        brandColorHex = 0xFFC8102E,
+        accentColorHex = 0xFFFFFFFF,
+        aliases = listOf("aaa", "aaa credit card", "aaa daily", "aaa travel"),
+      ),
+      InstitutionBrand(
+        "amex",
+        "American Express",
+        "AX",
+        AccountCategory.CREDIT_CARDS,
+        0xFF006FCF,
+        0xFFFFFFFF,
+        aliases = listOf("amex", "american express"),
+      ),
+      InstitutionBrand(
+        "capital_one",
+        "Capital One",
+        "C1",
+        AccountCategory.CREDIT_CARDS,
+        0xFF004977,
+        0xFFD03027,
+      ),
+      InstitutionBrand(
+        "discover",
+        "Discover",
+        "DC",
+        AccountCategory.CREDIT_CARDS,
+        0xFF23232F,
+        0xFFFF6000,
+      ),
+      InstitutionBrand(
+        "apple_card",
+        "Apple Card",
+        "AC",
+        AccountCategory.CREDIT_CARDS,
+        0xFF2C2C2E,
+        0xFFF5F5F7,
+      ),
       InstitutionBrand("bilt", "Bilt Rewards", "BL", AccountCategory.CREDIT_CARDS, 0xFF111111, 0xFFE5E5EA),
-      InstitutionBrand("barclays", "Barclays", "BC", AccountCategory.CREDIT_CARDS, 0xFF00AEEF, 0xFFFFFFFF),
+
+      // Student Loans & Mortgage
+      InstitutionBrand(
+        id = "aidvantage",
+        name = "Aidvantage",
+        shortCode = "AV",
+        defaultCategory = AccountCategory.LOANS_MORTGAGE,
+        brandColorHex = 0xFF0B3A63,
+        accentColorHex = 0xFF4FD1C5,
+        aliases = listOf("aidvantage"),
+      ),
+      InstitutionBrand(
+        id = "uas",
+        name = "UAS (University Accounting Service)",
+        shortCode = "UAS",
+        defaultCategory = AccountCategory.LOANS_MORTGAGE,
+        brandColorHex = 0xFF2C3E6E,
+        accentColorHex = 0xFFE2E8F0,
+        aliases = listOf("uas", "university accounting"),
+      ),
+      InstitutionBrand(
+        id = "onity_mortgage",
+        name = "Onity Mortgage",
+        shortCode = "ON",
+        defaultCategory = AccountCategory.LOANS_MORTGAGE,
+        brandColorHex = 0xFF173F6F,
+        accentColorHex = 0xFF4ECDC4,
+        aliases = listOf("onity", "phh mortgage", "ocwen"),
+      ),
+      InstitutionBrand(
+        id = "mohela",
+        name = "MOHELA",
+        shortCode = "MH",
+        defaultCategory = AccountCategory.LOANS_MORTGAGE,
+        brandColorHex = 0xFF1E4D7B,
+        accentColorHex = 0xFFFFFFFF,
+        aliases = listOf("mohela"),
+      ),
+      InstitutionBrand(
+        id = "nelnet",
+        name = "Nelnet",
+        shortCode = "NN",
+        defaultCategory = AccountCategory.LOANS_MORTGAGE,
+        brandColorHex = 0xFF1B5E20,
+        accentColorHex = 0xFFA5D6A7,
+        aliases = listOf("nelnet"),
+      ),
 
       // Retirement & Long-Term Savings
+      InstitutionBrand(
+        id = "empower",
+        name = "Empower Retirement",
+        shortCode = "EM",
+        defaultCategory = AccountCategory.RETIREMENT,
+        brandColorHex = 0xFF004785,
+        accentColorHex = 0xFF00B5E2,
+        aliases = listOf("empower", "personal capital"),
+      ),
       InstitutionBrand("vanguard", "Vanguard", "VG", AccountCategory.RETIREMENT, 0xFF96151D, 0xFFFFFFFF),
       InstitutionBrand("fidelity", "Fidelity", "FD", AccountCategory.RETIREMENT, 0xFF367C2B, 0xFFFFFFFF),
-      InstitutionBrand("schwab", "Charles Schwab", "CS", AccountCategory.RETIREMENT, 0xFF00A0DF, 0xFFFFFFFF),
-      InstitutionBrand("empower", "Empower", "EM", AccountCategory.RETIREMENT, 0xFF004785, 0xFF00B5E2),
+      InstitutionBrand(
+        "schwab",
+        "Charles Schwab",
+        "CS",
+        AccountCategory.RETIREMENT,
+        0xFF00A0DF,
+        0xFFFFFFFF,
+        aliases = listOf("schwab", "charles schwab"),
+      ),
       InstitutionBrand("tiaa", "TIAA", "TI", AccountCategory.RETIREMENT, 0xFF005596, 0xFF8CC63F),
       InstitutionBrand("betterment", "Betterment", "BM", AccountCategory.RETIREMENT, 0xFF1E50D0, 0xFF66B2FF),
       InstitutionBrand("merrill", "Merrill Edge", "ML", AccountCategory.RETIREMENT, 0xFF00539B, 0xFFE31837),
@@ -87,6 +255,16 @@ object InstitutionCatalog {
     )
 
   fun findById(id: String): InstitutionBrand? = institutions.firstOrNull { it.id == id }
+
+  fun matchByInstitutionName(name: String): InstitutionBrand? {
+    val normalized = name.trim().lowercase(Locale.US)
+    if (normalized.isEmpty()) return null
+    return institutions.firstOrNull { brand ->
+      normalized.contains(brand.name.lowercase(Locale.US)) ||
+        brand.name.lowercase(Locale.US).contains(normalized) ||
+        brand.aliases.any { alias -> normalized.contains(alias) }
+    }
+  }
 }
 
 fun formatCurrencyCents(

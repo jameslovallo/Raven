@@ -15,6 +15,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ui.RavenViewModel
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.theme.RavenTheme
+import com.plaid.link.OpenPlaidLink
+import com.plaid.link.configuration.LinkTokenConfiguration
+import com.plaid.link.result.LinkExit
+import com.plaid.link.result.LinkSuccess
 
 class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -47,6 +51,27 @@ class MainActivity : ComponentActivity() {
             },
           )
 
+        val plaidLinkLauncher =
+          rememberLauncherForActivityResult(
+            contract = OpenPlaidLink(),
+            onResult = { result ->
+              when (result) {
+                is LinkSuccess -> {
+                  viewModel.onPlaidLinkSuccess(
+                    publicToken = result.publicToken,
+                    institutionId = result.metadata.institution?.id,
+                    institutionName = result.metadata.institution?.name,
+                  )
+                }
+                is LinkExit -> {
+                  viewModel.onPlaidLinkExit(
+                    result.error?.displayMessage ?: result.error?.errorMessage
+                  )
+                }
+              }
+            },
+          )
+
         val pendingResolution = uiState.pendingDriveResolution
         LaunchedEffect(pendingResolution) {
           val pendingIntent = pendingResolution?.pendingIntent
@@ -56,9 +81,21 @@ class MainActivity : ComponentActivity() {
           }
         }
 
+        val pendingPlaidToken = uiState.pendingPlaidLinkToken
+        LaunchedEffect(pendingPlaidToken) {
+          if (!pendingPlaidToken.isNullOrBlank()) {
+            viewModel.consumePlaidLinkToken()
+            val config = LinkTokenConfiguration.Builder().token(pendingPlaidToken).build()
+            plaidLinkLauncher.launch(config)
+          }
+        }
+
         DashboardScreen(
           uiState = uiState,
-          onAddAccount = viewModel::addAccount,
+          onLaunchPlaidLink = viewModel::launchPlaidLink,
+          onConnectSimpleFin = viewModel::connectSimpleFin,
+          onRefreshLiveBalances = viewModel::refreshLiveBalances,
+          onAddManualAccount = viewModel::addManualAccount,
           onUpdateAccount = viewModel::updateAccount,
           onDeleteAccount = viewModel::deleteAccount,
           onPickLocalFolder = { folderPickerLauncher.launch(null) },

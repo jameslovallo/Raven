@@ -45,6 +45,7 @@ snakeyaml = "2.3"
 
 
 playServicesAuth = "21.3.0"
+plaidLink = "4.6.0"
 
 
 [libraries]
@@ -102,6 +103,7 @@ googleid = { group = "com.google.android.libraries.identity.googleid", name = "g
 androidx-documentfile = { group = "androidx.documentfile", name = "documentfile", version.ref = "documentfile" }
 snakeyaml = { group = "org.yaml", name = "snakeyaml", version.ref = "snakeyaml" }
 play-services-auth = { group = "com.google.android.gms", name = "play-services-auth", version.ref = "playServicesAuth" }
+plaid-link = { group = "com.plaid.link", name = "sdk-core", version.ref = "plaidLink" }
 
 
 [plugins]

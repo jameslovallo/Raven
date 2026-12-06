@@ -2,6 +2,7 @@ package com.example
 
 import com.example.data.model.AccountCategory
 import com.example.data.model.AccountItem
+import com.example.data.model.InstitutionCatalog
 import com.example.data.model.computeNetBalanceCents
 import com.example.data.model.formatCurrencyCents
 import com.example.data.model.groupAccountsByCategory
@@ -11,47 +12,56 @@ import org.junit.Test
 class RavenLogicTest {
 
   @Test
-  fun `net balance subtracts credit card liabilities from asset totals`() {
+  fun `net balance subtracts credit cards and loans from assets`() {
     val accounts =
       listOf(
         AccountItem(
           id = "a1",
-          institutionId = "chase",
-          institutionName = "Chase",
+          institutionId = "msufcu",
+          institutionName = "MSU Federal Credit Union",
           category = AccountCategory.CHECKING,
           balanceCents = 500_000L,
         ),
         AccountItem(
           id = "a2",
-          institutionId = "ally",
-          institutionName = "Ally Bank",
-          category = AccountCategory.SAVINGS,
-          balanceCents = 1_200_000L,
-        ),
-        AccountItem(
-          id = "a3",
-          institutionId = "amex",
-          institutionName = "American Express",
+          institutionId = "aaa_us_bank",
+          institutionName = "AAA Daily Advantage (U.S. Bank)",
           category = AccountCategory.CREDIT_CARDS,
           balanceCents = 150_000L,
         ),
         AccountItem(
+          id = "a3",
+          institutionId = "onity_mortgage",
+          institutionName = "Onity Mortgage",
+          category = AccountCategory.LOANS_MORTGAGE,
+          balanceCents = 2_000_000L,
+        ),
+        AccountItem(
           id = "a4",
-          institutionId = "vanguard",
-          institutionName = "Vanguard",
+          institutionId = "empower",
+          institutionName = "Empower Retirement",
           category = AccountCategory.RETIREMENT,
           balanceCents = 4_000_000L,
         ),
       )
 
-    assertEquals(5_550_000L, computeNetBalanceCents(accounts))
+    assertEquals(2_350_000L, computeNetBalanceCents(accounts))
 
     val grouped = groupAccountsByCategory(accounts)
     assertEquals(4, grouped.size)
-    assertEquals(AccountCategory.CHECKING, grouped[0].category)
-    assertEquals(500_000L, grouped[0].categorySumCents)
-    assertEquals(AccountCategory.CREDIT_CARDS, grouped[2].category)
-    assertEquals(-150_000L, grouped[2].categorySumCents)
-    assertEquals("-$1,500.00", formatCurrencyCents(grouped[2].categorySumCents))
+    assertEquals(AccountCategory.LOANS_MORTGAGE, grouped[2].category)
+    assertEquals(-2_000_000L, grouped[2].categorySumCents)
+    assertEquals("-$20,000.00", formatCurrencyCents(grouped[2].categorySumCents))
+  }
+
+  @Test
+  fun `institution catalog matches requested credit unions, loan servicers, and retirement firms`() {
+    assertEquals("msufcu", InstitutionCatalog.matchByInstitutionName("Michigan State University FCU")?.id)
+    assertEquals("empower", InstitutionCatalog.matchByInstitutionName("Empower Retirement")?.id)
+    assertEquals("aidvantage", InstitutionCatalog.matchByInstitutionName("Aidvantage Student Loans")?.id)
+    assertEquals("lake_trust", InstitutionCatalog.matchByInstitutionName("Lake Trust Credit Union")?.id)
+    assertEquals("uas", InstitutionCatalog.matchByInstitutionName("University Accounting Service")?.id)
+    assertEquals("aaa_us_bank", InstitutionCatalog.matchByInstitutionName("AAA Daily Advantage")?.id)
+    assertEquals("onity_mortgage", InstitutionCatalog.matchByInstitutionName("Onity Mortgage")?.id)
   }
 }

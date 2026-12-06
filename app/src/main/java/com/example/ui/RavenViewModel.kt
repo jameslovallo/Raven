@@ -8,11 +8,15 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.model.AccountCategory
 import com.example.data.model.AccountItem
 import com.example.data.model.CategoryGroup
+import com.example.data.model.InstitutionCatalog
+import com.example.data.model.LinkedConnection
 import com.example.data.model.SyncMetadata
+import com.example.data.model.SyncProvider
 import com.example.data.model.computeNetBalanceCents
 import com.example.data.model.groupAccountsByCategory
 import com.example.data.repository.RavenRepository
 import com.example.data.sync.GoogleDriveAppDataSyncManager
+import com.example.data.sync.PlaidProductFocus
 import com.google.android.gms.auth.api.identity.AuthorizationResult
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,7 +24,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 enum class PendingDriveAction {
@@ -32,13 +35,17 @@ enum class PendingDriveAction {
 data class RavenUiState(
   val isLoading: Boolean = true,
   val accounts: List<AccountItem> = emptyList(),
+  val connections: List<LinkedConnection> = emptyList(),
   val categoryGroups: List<CategoryGroup> = emptyList(),
   val netBalanceCents: Long = 0L,
   val syncMetadata: SyncMetadata = SyncMetadata(),
   val isSyncing: Boolean = false,
+  val isRefreshingBalances: Boolean = false,
+  val isPlaidConfigured: Boolean = false,
   val statusMessage: String? = null,
   val errorMessage: String? = null,
   val pendingDriveResolution: AuthorizationResult? = null,
+  val pendingPlaidLinkToken: String? = null,
   val savedPassphraseHint: String = "",
 )
 
@@ -47,11 +54,14 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
   private val repository = RavenRepository(application.applicationContext)
 
   private val accountsFlow = MutableStateFlow<List<AccountItem>>(emptyList())
+  private val connectionsFlow = MutableStateFlow<List<LinkedConnection>>(emptyList())
   private val loadingFlow = MutableStateFlow(true)
   private val syncingFlow = MutableStateFlow(false)
+  private val refreshingFlow = MutableStateFlow(false)
   private val statusFlow = MutableStateFlow<String?>(null)
   private val errorFlow = MutableStateFlow<String?>(null)
   private val resolutionFlow = MutableStateFlow<AuthorizationResult?>(null)
+  private val plaidLinkTokenFlow = MutableStateFlow<String?>(null)
   private val passphraseHintFlow = MutableStateFlow("")
 
   private var pendingDriveAction: PendingDriveAction = PendingDriveAction.CONNECT_ONLY
@@ -61,33 +71,44 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
     combine(
         loadingFlow,
         accountsFlow,
+        connectionsFlow,
         repository.syncMetadataFlow,
         syncingFlow,
+        refreshingFlow,
         statusFlow,
         errorFlow,
         resolutionFlow,
+        plaidLinkTokenFlow,
         passphraseHintFlow,
       ) { values ->
         val loading = values[0] as Boolean
         @Suppress("UNCHECKED_CAST")
         val accounts = values[1] as List<AccountItem>
-        val syncMeta = values[2] as SyncMetadata
-        val syncing = values[3] as Boolean
-        val status = values[4] as String?
-        val error = values[5] as String?
-        val resolution = values[6] as AuthorizationResult?
-        val passphrase = values[7] as String
+        @Suppress("UNCHECKED_CAST")
+        val connections = values[2] as List<LinkedConnection>
+        val syncMeta = values[3] as SyncMetadata
+        val syncing = values[4] as Boolean
+        val refreshing = values[5] as Boolean
+        val status = values[6] as String?
+        val error = values[7] as String?
+        val resolution = values[8] as AuthorizationResult?
+        val plaidToken = values[9] as String?
+        val passphrase = values[10] as String
 
         RavenUiState(
           isLoading = loading,
           accounts = accounts,
+          connections = connections,
           categoryGroups = groupAccountsByCategory(accounts),
           netBalanceCents = computeNetBalanceCents(accounts),
           syncMetadata = syncMeta,
           isSyncing = syncing,
+          isRefreshingBalances = refreshing,
+          isPlaidConfigured = repository.plaidClient.isConfigured(),
           statusMessage = status,
           errorMessage = error,
           pendingDriveResolution = resolution,
+          pendingPlaidLinkToken = plaidToken,
           savedPassphraseHint = passphrase,
         )
       }
@@ -99,9 +120,10 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
 
   init {
     viewModelScope.launch {
-      val loaded = repository.loadAccounts()
+      val payload = repository.loadPayload()
       val savedPass = repository.getSavedPassphrase().orEmpty()
-      accountsFlow.value = loaded
+      accountsFlow.value = payload.accounts
+      connectionsFlow.value = payload.connections
       passphraseHintFlow.value = savedPass
       loadingFlow.value = false
     }
@@ -116,7 +138,11 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
     resolutionFlow.value = null
   }
 
-  fun addAccount(
+  fun consumePlaidLinkToken() {
+    plaidLinkTokenFlow.value = null
+  }
+
+  fun addManualAccount(
     institutionId: String,
     institutionName: String,
     accountLabel: String,
@@ -133,10 +159,11 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
           category = category,
           balanceCents = kotlin.math.abs(balanceCents),
           updatedAtEpochMs = System.currentTimeMillis(),
+          provider = SyncProvider.MANUAL,
         )
       val updated = accountsFlow.value + newAccount
       accountsFlow.value = updated
-      repository.saveAccounts(updated)
+      repository.savePayload(updated, connectionsFlow.value)
       statusFlow.value = "Added ${newAccount.institutionName}"
     }
   }
@@ -164,8 +191,8 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
           }
         }
       accountsFlow.value = updated
-      repository.saveAccounts(updated)
-      statusFlow.value = "Updated balance"
+      repository.savePayload(updated, connectionsFlow.value)
+      statusFlow.value = "Updated account"
     }
   }
 
@@ -173,8 +200,155 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
     viewModelScope.launch {
       val updated = accountsFlow.value.filterNot { it.id == accountId }
       accountsFlow.value = updated
-      repository.saveAccounts(updated)
+      repository.savePayload(updated, connectionsFlow.value)
       statusFlow.value = "Account removed"
+    }
+  }
+
+  fun launchPlaidLink(focus: PlaidProductFocus) {
+    viewModelScope.launch {
+      syncingFlow.value = true
+      clearMessages()
+      repository.plaidClient
+        .createLinkToken(focus)
+        .onSuccess { token ->
+          syncingFlow.value = false
+          plaidLinkTokenFlow.value = token
+        }
+        .onFailure { err ->
+          syncingFlow.value = false
+          errorFlow.value = err.message ?: "Unable to initialize Plaid Link"
+        }
+    }
+  }
+
+  fun onPlaidLinkSuccess(
+    publicToken: String,
+    institutionId: String?,
+    institutionName: String?,
+  ) {
+    viewModelScope.launch {
+      syncingFlow.value = true
+      clearMessages()
+      repository.plaidClient
+        .exchangePublicToken(publicToken)
+        .onSuccess { exchange ->
+          val instName = institutionName?.takeIf { it.isNotBlank() } ?: "Connected Institution"
+          val matched = InstitutionCatalog.matchByInstitutionName(instName)
+          val resolvedInstId = matched?.id ?: institutionId?.takeIf { it.isNotBlank() } ?: "custom"
+          val connectionId = "plaid_${exchange.itemId}"
+
+          val newConnection =
+            LinkedConnection(
+              id = connectionId,
+              provider = SyncProvider.PLAID,
+              institutionId = resolvedInstId,
+              institutionName = matched?.name ?: instName,
+              credential = exchange.accessToken,
+            )
+
+          repository.plaidClient
+            .fetchBalances(
+              accessToken = exchange.accessToken,
+              connectionId = connectionId,
+              institutionIdHint = resolvedInstId,
+              institutionNameHint = instName,
+            )
+            .onSuccess { fetched ->
+              val updatedConnections =
+                connectionsFlow.value.filterNot { it.id == connectionId } + newConnection
+              val updatedAccounts =
+                repository.mergeSyncedAccounts(accountsFlow.value, connectionId, fetched)
+              connectionsFlow.value = updatedConnections
+              accountsFlow.value = updatedAccounts
+              repository.savePayload(updatedAccounts, updatedConnections)
+              statusFlow.value =
+                "Connected ${newConnection.institutionName} (${fetched.size} accounts)"
+            }
+            .onFailure { err ->
+              val updatedConnections =
+                connectionsFlow.value.filterNot { it.id == connectionId } + newConnection
+              connectionsFlow.value = updatedConnections
+              repository.savePayload(accountsFlow.value, updatedConnections)
+              errorFlow.value = err.message ?: "Linked institution, but initial balance fetch failed"
+            }
+        }
+        .onFailure { err ->
+          errorFlow.value = err.message ?: "Plaid token exchange failed"
+        }
+      syncingFlow.value = false
+    }
+  }
+
+  fun onPlaidLinkExit(errorMessage: String?) {
+    if (!errorMessage.isNullOrBlank()) {
+      errorFlow.value = errorMessage
+    }
+  }
+
+  fun connectSimpleFin(setupToken: String) {
+    if (setupToken.isBlank()) {
+      errorFlow.value = "Paste your SimpleFIN Setup Token"
+      return
+    }
+    viewModelScope.launch {
+      syncingFlow.value = true
+      clearMessages()
+      repository.simpleFinClient
+        .claimSetupToken(setupToken)
+        .onSuccess { accessUrl ->
+          val connectionId = "sf_${UUID.randomUUID().toString().take(8)}"
+          repository.simpleFinClient
+            .fetchAccounts(accessUrl, connectionId)
+            .onSuccess { fetched ->
+              val instName =
+                fetched.firstOrNull()?.institutionName ?: "SimpleFIN Bridge"
+              val instId = fetched.firstOrNull()?.institutionId ?: "custom"
+              val connection =
+                LinkedConnection(
+                  id = connectionId,
+                  provider = SyncProvider.SIMPLEFIN,
+                  institutionId = instId,
+                  institutionName = instName,
+                  credential = accessUrl,
+                )
+              val updatedConnections = connectionsFlow.value + connection
+              val updatedAccounts =
+                repository.mergeSyncedAccounts(accountsFlow.value, connectionId, fetched)
+              connectionsFlow.value = updatedConnections
+              accountsFlow.value = updatedAccounts
+              repository.savePayload(updatedAccounts, updatedConnections)
+              statusFlow.value = "Connected via SimpleFIN (${fetched.size} accounts)"
+            }
+            .onFailure { err ->
+              errorFlow.value = err.message ?: "Connected SimpleFIN, but account fetch failed"
+            }
+        }
+        .onFailure { err ->
+          errorFlow.value = err.message ?: "SimpleFIN Setup Token claim failed"
+        }
+      syncingFlow.value = false
+    }
+  }
+
+  fun refreshLiveBalances() {
+    val activeConnections = connectionsFlow.value
+    if (activeConnections.isEmpty()) {
+      statusFlow.value = "No live Plaid or SimpleFIN connections to refresh"
+      return
+    }
+    viewModelScope.launch {
+      refreshingFlow.value = true
+      clearMessages()
+      val outcome = repository.refreshLiveConnections(accountsFlow.value, activeConnections)
+      accountsFlow.value = outcome.accounts
+      connectionsFlow.value = outcome.connections
+      refreshingFlow.value = false
+      if (outcome.errors.isEmpty()) {
+        statusFlow.value = "Refreshed ${outcome.refreshedCount} live connection(s)"
+      } else {
+        errorFlow.value = outcome.errors.first()
+      }
     }
   }
 
@@ -203,7 +377,7 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
       repository.setPassphrase(passphrase)
       passphraseHintFlow.value = passphrase
       repository
-        .pushToLocalFolder(accountsFlow.value, passphrase)
+        .pushToLocalFolder(accountsFlow.value, connectionsFlow.value, passphrase)
         .onSuccess { statusFlow.value = "Encrypted YAML exported to local folder" }
         .onFailure { err -> errorFlow.value = err.message ?: "Local export failed" }
       syncingFlow.value = false
@@ -222,9 +396,10 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
       passphraseHintFlow.value = passphrase
       repository
         .pullFromLocalFolder(passphrase)
-        .onSuccess { imported ->
-          accountsFlow.value = imported
-          statusFlow.value = "Imported ${imported.size} accounts from encrypted YAML"
+        .onSuccess { payload ->
+          accountsFlow.value = payload.accounts
+          connectionsFlow.value = payload.connections
+          statusFlow.value = "Imported ${payload.accounts.size} accounts from encrypted YAML"
         }
         .onFailure { err ->
           errorFlow.value = err.message ?: "Could not decrypt YAML (check passphrase)"
@@ -290,16 +465,22 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
       }
       PendingDriveAction.PUSH -> {
         repository
-          .pushToGoogleDrive(accessToken, accountsFlow.value, pendingDrivePassphrase)
+          .pushToGoogleDrive(
+            accessToken,
+            accountsFlow.value,
+            connectionsFlow.value,
+            pendingDrivePassphrase,
+          )
           .onSuccess { statusFlow.value = "Encrypted YAML synced to Drive AppData" }
           .onFailure { err -> errorFlow.value = err.message ?: "Drive upload failed" }
       }
       PendingDriveAction.PULL -> {
         repository
           .pullFromGoogleDrive(accessToken, pendingDrivePassphrase)
-          .onSuccess { imported ->
-            accountsFlow.value = imported
-            statusFlow.value = "Restored ${imported.size} accounts from Drive AppData"
+          .onSuccess { payload ->
+            accountsFlow.value = payload.accounts
+            connectionsFlow.value = payload.connections
+            statusFlow.value = "Restored ${payload.accounts.size} accounts from Drive AppData"
           }
           .onFailure { err ->
             errorFlow.value = err.message ?: "Drive restore failed (check passphrase)"

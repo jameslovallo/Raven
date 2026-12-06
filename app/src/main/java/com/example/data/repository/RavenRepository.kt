@@ -10,11 +10,16 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.crypto.LocalVaultStorage
+import com.example.data.crypto.RavenConfigPayload
 import com.example.data.crypto.YamlCryptoEngine
 import com.example.data.model.AccountItem
+import com.example.data.model.LinkedConnection
 import com.example.data.model.SyncMetadata
+import com.example.data.model.SyncProvider
 import com.example.data.sync.GoogleDriveAppDataSyncManager
 import com.example.data.sync.LocalFolderSyncManager
+import com.example.data.sync.PlaidClient
+import com.example.data.sync.SimpleFinClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -29,6 +34,8 @@ class RavenRepository(private val context: Context) {
   private val vaultStorage = LocalVaultStorage(context)
   val localSyncManager = LocalFolderSyncManager(context)
   val driveSyncManager = GoogleDriveAppDataSyncManager(context)
+  val plaidClient = PlaidClient()
+  val simpleFinClient = SimpleFinClient()
 
   private object Keys {
     val LOCAL_FOLDER_URI = stringPreferencesKey("local_folder_uri")
@@ -51,11 +58,11 @@ class RavenRepository(private val context: Context) {
       )
     }
 
-  suspend fun loadAccounts(): List<AccountItem> =
-    withContext(Dispatchers.IO) { vaultStorage.loadAccounts() }
+  suspend fun loadPayload(): RavenConfigPayload =
+    withContext(Dispatchers.IO) { vaultStorage.loadPayload() }
 
-  suspend fun saveAccounts(accounts: List<AccountItem>) =
-    withContext(Dispatchers.IO) { vaultStorage.saveAccounts(accounts) }
+  suspend fun savePayload(accounts: List<AccountItem>, connections: List<LinkedConnection>) =
+    withContext(Dispatchers.IO) { vaultStorage.savePayload(accounts, connections) }
 
   suspend fun setPassphrase(passphrase: String) {
     val encrypted = vaultStorage.encryptSecretString(passphrase) ?: passphrase
@@ -94,6 +101,7 @@ class RavenRepository(private val context: Context) {
 
   suspend fun pushToLocalFolder(
     accounts: List<AccountItem>,
+    connections: List<LinkedConnection>,
     passphrase: String,
   ): Result<Unit> {
     val folderUri =
@@ -101,36 +109,37 @@ class RavenRepository(private val context: Context) {
         ?: return Result.failure(IllegalStateException("Choose a local sync folder first"))
     val encryptedYaml =
       withContext(Dispatchers.Default) {
-        YamlCryptoEngine.encryptYamlConfig(accounts, passphrase.toCharArray())
+        YamlCryptoEngine.encryptYamlConfig(accounts, passphrase.toCharArray(), connections)
       }
     return localSyncManager.writeEncryptedConfig(folderUri, encryptedYaml).onSuccess {
       recordSyncedNow()
     }
   }
 
-  suspend fun pullFromLocalFolder(passphrase: String): Result<List<AccountItem>> {
+  suspend fun pullFromLocalFolder(passphrase: String): Result<RavenConfigPayload> {
     val folderUri =
       context.ravenSyncDataStore.data.first()[Keys.LOCAL_FOLDER_URI]
         ?: return Result.failure(IllegalStateException("Choose a local sync folder first"))
     return localSyncManager.readEncryptedConfig(folderUri).mapCatching { encryptedYaml ->
-      val accounts =
+      val payload =
         withContext(Dispatchers.Default) {
           YamlCryptoEngine.decryptYamlConfig(encryptedYaml, passphrase.toCharArray())
         }
-      saveAccounts(accounts)
+      savePayload(payload.accounts, payload.connections)
       recordSyncedNow()
-      accounts
+      payload
     }
   }
 
   suspend fun pushToGoogleDrive(
     accessToken: String,
     accounts: List<AccountItem>,
+    connections: List<LinkedConnection>,
     passphrase: String,
   ): Result<String> {
     val encryptedYaml =
       withContext(Dispatchers.Default) {
-        YamlCryptoEngine.encryptYamlConfig(accounts, passphrase.toCharArray())
+        YamlCryptoEngine.encryptYamlConfig(accounts, passphrase.toCharArray(), connections)
       }
     return driveSyncManager.uploadEncryptedConfig(accessToken, encryptedYaml).onSuccess { fileId ->
       markDriveAuthorized(true, fileId)
@@ -141,18 +150,98 @@ class RavenRepository(private val context: Context) {
   suspend fun pullFromGoogleDrive(
     accessToken: String,
     passphrase: String,
-  ): Result<List<AccountItem>> {
+  ): Result<RavenConfigPayload> {
     return driveSyncManager.downloadEncryptedConfig(accessToken).mapCatching { encryptedYaml ->
-      val accounts =
+      val payload =
         withContext(Dispatchers.Default) {
           YamlCryptoEngine.decryptYamlConfig(encryptedYaml, passphrase.toCharArray())
         }
-      saveAccounts(accounts)
+      savePayload(payload.accounts, payload.connections)
       markDriveAuthorized(true)
       recordSyncedNow()
-      accounts
+      payload
     }
   }
+
+  fun mergeSyncedAccounts(
+    existingAccounts: List<AccountItem>,
+    connectionId: String,
+    fetchedAccounts: List<AccountItem>,
+  ): List<AccountItem> {
+    val existingByExtId =
+      existingAccounts
+        .filter { it.connectionId == connectionId && it.externalAccountId != null }
+        .associateBy { it.externalAccountId!! }
+
+    val mergedNew =
+      fetchedAccounts.map { fresh ->
+        val prior = fresh.externalAccountId?.let { existingByExtId[it] }
+        if (prior != null) {
+          fresh.copy(
+            id = prior.id,
+            category = prior.category, // preserve user category override if customized
+            accountLabel = prior.accountLabel.ifBlank { fresh.accountLabel },
+          )
+        } else {
+          fresh
+        }
+      }
+
+    val otherAccounts = existingAccounts.filterNot { it.connectionId == connectionId }
+    return otherAccounts + mergedNew
+  }
+
+  suspend fun refreshLiveConnections(
+    currentAccounts: List<AccountItem>,
+    connections: List<LinkedConnection>,
+  ): RefreshOutcome {
+    var workingAccounts = currentAccounts
+    val updatedConnections = mutableListOf<LinkedConnection>()
+    var successCount = 0
+    val errors = mutableListOf<String>()
+
+    for (conn in connections) {
+      val result =
+        when (conn.provider) {
+          SyncProvider.PLAID ->
+            plaidClient.fetchBalances(
+              accessToken = conn.credential,
+              connectionId = conn.id,
+              institutionIdHint = conn.institutionId,
+              institutionNameHint = conn.institutionName,
+            )
+          SyncProvider.SIMPLEFIN ->
+            simpleFinClient.fetchAccounts(accessUrl = conn.credential, connectionId = conn.id)
+          SyncProvider.MANUAL -> Result.success(emptyList())
+        }
+
+      result
+        .onSuccess { fetched ->
+          workingAccounts = mergeSyncedAccounts(workingAccounts, conn.id, fetched)
+          updatedConnections += conn.copy(lastSyncedEpochMs = System.currentTimeMillis())
+          successCount++
+        }
+        .onFailure { err ->
+          updatedConnections += conn
+          errors += "${conn.institutionName}: ${err.message ?: "sync error"}"
+        }
+    }
+
+    savePayload(workingAccounts, updatedConnections)
+    return RefreshOutcome(
+      accounts = workingAccounts,
+      connections = updatedConnections,
+      refreshedCount = successCount,
+      errors = errors,
+    )
+  }
+
+  data class RefreshOutcome(
+    val accounts: List<AccountItem>,
+    val connections: List<LinkedConnection>,
+    val refreshedCount: Int,
+    val errors: List<String>,
+  )
 
   private suspend fun recordSyncedNow() {
     context.ravenSyncDataStore.edit { prefs ->
