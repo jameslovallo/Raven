@@ -78,6 +78,19 @@ jobs:
           fi
           echo "$RELEASE_KEYSTORE_BASE64" | tr -d '\n\r ' | base64 --decode > my-upload-key.jks
 
+      - name: Generate .env from GitHub secrets
+        env:
+          PLAID_CLIENT_ID: ${{ secrets.PLAID_CLIENT_ID }}
+          PLAID_SECRET: ${{ secrets.PLAID_SECRET }}
+          PLAID_ENV: ${{ secrets.PLAID_ENV }}
+        run: |
+          if [ -n "$PLAID_CLIENT_ID" ] && [ -n "$PLAID_SECRET" ]; then
+            printf "PLAID_CLIENT_ID=%s\nPLAID_SECRET=%s\nPLAID_ENV=%s\n" \
+              "$PLAID_CLIENT_ID" \
+              "$PLAID_SECRET" \
+              "${PLAID_ENV:-production}" > .env
+          fi
+
       - name: Make gradlew executable
         run: chmod +x ./gradlew
 
@@ -137,6 +150,6 @@ jobs:
           git commit -m "chore: bump version to ${{ steps.version.outputs.major }}.${{ steps.version.outputs.minor }}.${NEXT_PATCH} [skip ci]"
           git push
 
-      - name: Clean up sensitive keystores
+      - name: Clean up sensitive files
         if: always()
-        run: rm -f my-upload-key.jks
+        run: rm -f my-upload-key.jks .env
