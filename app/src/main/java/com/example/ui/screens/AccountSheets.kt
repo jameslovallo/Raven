@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 import com.example.ui.components.AppInfo
+import com.example.ui.components.appLabelFor
 import com.example.ui.components.drawableToImageBitmap
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -34,7 +35,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -73,6 +76,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -697,6 +701,9 @@ fun SettingsSheet(
   liveConnectionCount: Int,
   savedPassphraseHint: String,
   isSyncing: Boolean,
+  linkedApps: Map<String, String>,
+  onChooseLinkedApp: (institutionId: String, institutionName: String) -> Unit,
+  onClearLinkedApp: (institutionId: String) -> Unit,
   onDismiss: () -> Unit,
   onDeleteAccount: (String) -> Unit,
   onPickLocalFolder: () -> Unit,
@@ -710,6 +717,11 @@ fun SettingsSheet(
   var showPassphrase by remember { mutableStateOf(false) }
   val sortedAccounts =
     remember(accounts) { accounts.sortedBy { it.institutionName.lowercase() } }
+  val institutions =
+    remember(accounts) {
+      accounts.distinctBy { it.institutionId }.sortedBy { it.institutionName.lowercase() }
+    }
+  val context = LocalContext.current
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
@@ -847,6 +859,104 @@ fun SettingsSheet(
                   }
                 }
                 if (index < sortedAccounts.lastIndex) {
+                  HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
+                  )
+                }
+              }
+            }
+          }
+        }
+      }
+
+      // SECTION: App shortcuts (tapping an institution header opens its linked app)
+      if (institutions.isNotEmpty()) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text(
+            text = "Linked Apps",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.primary,
+          )
+          Text(
+            text = "Choose which app opens when you tap an account header.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+              institutions.forEachIndexed { index, institution ->
+                val linkedPackage = linkedApps[institution.institutionId]?.takeIf { it.isNotBlank() }
+                val linkedLabel =
+                  remember(linkedPackage) { linkedPackage?.let { appLabelFor(context, it) } }
+                Row(
+                  modifier =
+                    Modifier.fillMaxWidth()
+                      .clickable {
+                        onChooseLinkedApp(institution.institutionId, institution.institutionName)
+                      }
+                      .padding(horizontal = 16.dp, vertical = 10.dp)
+                      .testTag("settings_linked_app_row_${institution.institutionId}"),
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  InstitutionLogo(
+                    institutionId = institution.institutionId,
+                    institutionName = institution.institutionName,
+                    size = 36.dp,
+                    logoBase64 = institution.logoBase64,
+                    logoUrl = institution.logoUrl,
+                    linkedPackageName = linkedPackage,
+                  )
+                  Spacer(modifier = Modifier.width(12.dp))
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                      text = institution.institutionName,
+                      style = MaterialTheme.typography.titleMedium,
+                      fontWeight = FontWeight.SemiBold,
+                      color = MaterialTheme.colorScheme.onSurface,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                      text =
+                        when {
+                          linkedPackage == null -> "No app linked"
+                          linkedLabel == null -> "App not installed"
+                          else -> linkedLabel
+                        },
+                      style = MaterialTheme.typography.bodyMedium,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                  }
+                  TextButton(
+                    onClick = {
+                      onChooseLinkedApp(institution.institutionId, institution.institutionName)
+                    },
+                  ) {
+                    Text(if (linkedPackage == null) "Choose" else "Change")
+                  }
+                  if (linkedPackage != null) {
+                    IconButton(
+                      onClick = { onClearLinkedApp(institution.institutionId) },
+                      modifier = Modifier.testTag("clear_linked_app_${institution.institutionId}"),
+                    ) {
+                      Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Remove linked app",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                      )
+                    }
+                  }
+                }
+                if (index < institutions.lastIndex) {
                   HorizontalDivider(
                     modifier = Modifier.padding(horizontal = 16.dp),
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
@@ -1049,7 +1159,9 @@ private fun parseDollarsToCents(input: String): Long? {
 fun AppPickerSheet(
   institutionName: String,
   installedApps: List<AppInfo>,
+  currentPackageName: String?,
   onSelectApp: (String) -> Unit,
+  onClearApp: () -> Unit,
   onDismiss: () -> Unit,
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -1085,10 +1197,19 @@ fun AppPickerSheet(
         fontWeight = FontWeight.Bold,
       )
       Text(
-        text = "Choose an app to link and use its icon",
+        text = "Choose an app to open when you tap this account's header",
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
+
+      if (currentPackageName != null) {
+        OutlinedButton(
+          onClick = onClearApp,
+          modifier = Modifier.fillMaxWidth().testTag("app_picker_clear"),
+        ) {
+          Text("Remove linked app")
+        }
+      }
 
       OutlinedTextField(
         value = searchQuery,
@@ -1104,6 +1225,16 @@ fun AppPickerSheet(
         modifier = Modifier.fillMaxWidth().heightIn(max = 400.dp),
         contentPadding = PaddingValues(vertical = 4.dp),
       ) {
+        if (filteredApps.isEmpty()) {
+          item(key = "no_apps") {
+            Text(
+              text = if (installedApps.isEmpty()) "No launchable apps found" else "No apps match your search",
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.padding(vertical = 12.dp, horizontal = 8.dp),
+            )
+          }
+        }
         items(filteredApps, key = { it.packageName }) { app ->
           Row(
             modifier =
@@ -1129,6 +1260,13 @@ fun AppPickerSheet(
                 text = app.packageName,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+            if (app.packageName == currentPackageName) {
+              Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = "Currently linked",
+                tint = MaterialTheme.colorScheme.primary,
               )
             }
           }
