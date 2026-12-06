@@ -212,7 +212,7 @@ fun DashboardScreen(
         title = {
           Text(
             text = formatCurrencyCents(uiState.netBalanceCents),
-            style = MaterialTheme.typography.titleLarge,
+            style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onBackground,
             modifier = Modifier.testTag("header_net_worth"),
@@ -414,7 +414,7 @@ private fun SummaryTypeCard(
       }
       Text(
         text = formatCurrencyCents(sumCents),
-        style = MaterialTheme.typography.headlineSmall,
+        style = MaterialTheme.typography.titleLarge,
         fontWeight = FontWeight.Bold,
         color = MaterialTheme.colorScheme.onSurface,
         maxLines = 1,
@@ -494,58 +494,88 @@ private fun CategoryGroupSection(
         )
       }
 
-      // Extremely minimal rows: ONLY institution logo and balance
+      // Group accounts by institution so the logo and institution name appear only once.
+      val institutionGroups =
+        group.accounts.groupBy { it.institutionId to it.institutionName }.values.toList()
+
       Surface(
         shape = RoundedCornerShape(22.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.fillMaxWidth(),
       ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-          group.accounts.forEachIndexed { index, account ->
-            val accessibleLabel =
-              buildString {
-                append(account.institutionName)
-                if (account.accountLabel.isNotBlank()) {
-                  append(" ")
-                  append(account.accountLabel)
-                }
-              }
+          institutionGroups.forEachIndexed { institutionIndex, accounts ->
+            val institution = accounts.first()
             Row(
               modifier =
                 Modifier.fillMaxWidth()
-                  .clickable { onAccountClick(account) }
-                  .padding(horizontal = 16.dp, vertical = 12.dp)
-                  .testTag("account_row_${account.id}"),
-              horizontalArrangement = Arrangement.SpaceBetween,
+                  .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
               verticalAlignment = Alignment.CenterVertically,
             ) {
               InstitutionLogo(
-                institutionId = account.institutionId,
-                institutionName = account.institutionName,
-                size = 42.dp,
-                accessibilityLabel = accessibleLabel,
-                logoBase64 = account.logoBase64,
-                logoUrl = account.logoUrl,
+                institutionId = institution.institutionId,
+                institutionName = institution.institutionName,
+                size = 30.dp,
+                logoBase64 = institution.logoBase64,
+                logoUrl = institution.logoUrl,
               )
-
+              Spacer(modifier = Modifier.width(10.dp))
               Text(
-                text =
-                  formatCurrencyCents(
-                    cents = account.balanceCents,
-                    currencyCode = account.currency,
-                    showNegativeSign = account.category.isLiability,
-                  ),
-                style = MaterialTheme.typography.titleLarge,
+                text = institution.institutionName,
+                style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.testTag("account_balance_${account.id}"),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
               )
             }
 
-            if (index < group.accounts.lastIndex) {
+            accounts.forEachIndexed { accountIndex, account ->
+              Row(
+                modifier =
+                  Modifier.fillMaxWidth()
+                    .clickable { onAccountClick(account) }
+                    .padding(start = 56.dp, end = 16.dp, top = 8.dp, bottom = 10.dp)
+                    .testTag("account_row_${account.id}"),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Text(
+                  text = account.accountLabel.ifBlank { account.category.displayName },
+                  style = MaterialTheme.typography.bodyLarge,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                  modifier = Modifier.weight(1f),
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Text(
+                  text =
+                    formatCurrencyCents(
+                      cents = account.balanceCents,
+                      currencyCode = account.currency,
+                      showNegativeSign = account.category.isLiability,
+                    ),
+                  style = MaterialTheme.typography.titleMedium,
+                  fontWeight = FontWeight.SemiBold,
+                  color = MaterialTheme.colorScheme.onSurface,
+                  modifier = Modifier.testTag("account_balance_${account.id}"),
+                )
+              }
+
+              if (accountIndex < accounts.lastIndex) {
+                HorizontalDivider(
+                  modifier = Modifier.padding(start = 56.dp, end = 16.dp),
+                  color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                )
+              }
+            }
+
+            if (institutionIndex < institutionGroups.lastIndex) {
               HorizontalDivider(
                 modifier = Modifier.padding(horizontal = 16.dp),
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
               )
             }
           }
