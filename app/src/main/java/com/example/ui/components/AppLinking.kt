@@ -71,3 +71,32 @@ fun getInstalledLauncherApps(
     .distinctBy { it.packageName }
     .sortedBy { it.appName.lowercase() }
 }
+
+fun inferAppForInstitution(context: Context, institutionName: String, domain: String?): String? {
+  val apps = getInstalledLauncherApps(context)
+  val cleanName = institutionName.lowercase().replace(Regex("[^a-z0-9]"), "")
+  val domainTokens = domain?.lowercase()?.split(".")?.filter { it.length > 2 } ?: emptyList()
+
+  // 1. Exact or partial match on app name
+  apps.firstOrNull { app ->
+    val appClean = app.appName.lowercase().replace(Regex("[^a-z0-9]"), "")
+    appClean.contains(cleanName) || cleanName.contains(appClean)
+  }?.let { return it.packageName }
+
+  // 2. Match on domain tokens in package name
+  domainTokens.firstOrNull { token ->
+    apps.firstOrNull { app -> app.packageName.lowercase().contains(token) } != null
+  }?.let { token ->
+    return apps.first { it.packageName.lowercase().contains(token) }.packageName
+  }
+
+  return null
+}
+
+fun launchApp(context: Context, packageName: String): Boolean {
+  val intent = context.packageManager.getLaunchIntentForPackage(packageName) ?: return false
+  return runCatching {
+    context.startActivity(intent)
+    true
+  }.getOrDefault(false)
+}
