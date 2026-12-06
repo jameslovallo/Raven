@@ -6,9 +6,11 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -26,6 +29,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,6 +45,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
@@ -49,6 +55,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -59,17 +67,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.AccountCategory
@@ -81,6 +94,9 @@ import com.example.ui.PendingDriveAction
 import com.example.ui.RavenUiState
 import com.example.ui.components.InstitutionLogo
 import com.example.ui.components.RavenEmblem
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 private val SummaryRowTop =
@@ -102,6 +118,7 @@ private val PagerCategories = SummaryRowTop + SummaryRowBottom
 @Composable
 fun DashboardScreen(
   uiState: RavenUiState,
+  onSelectCategory: (AccountCategory) -> Unit,
   onLaunchPlaidLink: (PlaidProductFocus) -> Unit,
   onConnectSimpleFin: (String) -> Unit,
   onRefreshLiveBalances: () -> Unit,
@@ -129,12 +146,34 @@ fun DashboardScreen(
 ) {
   val snackbarHostState = remember { SnackbarHostState() }
   val coroutineScope = rememberCoroutineScope()
-  val pagerState = rememberPagerState(initialPage = 0, pageCount = { PagerCategories.size })
-  val selectedPageIndex = pagerState.targetPage
+  val selectedGlobalIndex = PagerCategories.indexOf(uiState.selectedCategory).coerceAtLeast(0)
+  val pagerState =
+    rememberPagerState(initialPage = selectedGlobalIndex, pageCount = { PagerCategories.size })
 
   var showAddSheet by remember { mutableStateOf(false) }
   var showSyncSheet by remember { mutableStateOf(false) }
   var editingAccount by remember { mutableStateOf<AccountItem?>(null) }
+
+  val currentSelectedCategory by rememberUpdatedState(uiState.selectedCategory)
+
+  // Sync user horizontal swipe back into global display state
+  LaunchedEffect(pagerState) {
+    snapshotFlow { pagerState.settledPage }
+      .distinctUntilChanged()
+      .collect { settled ->
+        val settledCategory = PagerCategories[settled]
+        if (currentSelectedCategory != settledCategory) {
+          onSelectCategory(settledCategory)
+        }
+      }
+  }
+
+  // Sync global display state changes to pager position
+  LaunchedEffect(selectedGlobalIndex) {
+    if (pagerState.targetPage != selectedGlobalIndex) {
+      pagerState.animateScrollToPage(selectedGlobalIndex)
+    }
+  }
 
   LaunchedEffect(uiState.statusMessage, uiState.errorMessage) {
     val msg = uiState.errorMessage ?: uiState.statusMessage
@@ -142,6 +181,11 @@ fun DashboardScreen(
       snackbarHostState.showSnackbar(msg)
       onClearMessages()
     }
+  }
+
+  val selectAndScroll: (Int) -> Unit = { index ->
+    onSelectCategory(PagerCategories[index])
+    coroutineScope.launch { pagerState.animateScrollToPage(index) }
   }
 
   val groupByCategory =
@@ -194,10 +238,9 @@ fun DashboardScreen(
     },
     bottomBar = {
       CapsulePagerBottomNav(
-        selectedIndex = selectedPageIndex,
-        onSelectCategory = { index ->
-          coroutineScope.launch { pagerState.animateScrollToPage(index) }
-        },
+        selectedIndex = selectedGlobalIndex,
+        pagerState = pagerState,
+        onSelectCategory = selectAndScroll,
         onAddClick = { showAddSheet = true },
       )
     },
@@ -214,9 +257,7 @@ fun DashboardScreen(
       ) {
         AccountTypeSummaryGrid(
           groupByCategory = groupByCategory,
-          onSelectCategory = { index ->
-            coroutineScope.launch { pagerState.animateScrollToPage(index) }
-          },
+          onSelectCategory = selectAndScroll,
           modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
         )
 
@@ -308,7 +349,6 @@ private fun AccountTypeSummaryGrid(
         SummaryTypeCard(
           category = category,
           sumCents = sumCents,
-          compact = true,
           onClick = { onSelectCategory(pageIndex) },
           modifier = Modifier.weight(1f),
         )
@@ -326,7 +366,6 @@ private fun AccountTypeSummaryGrid(
         SummaryTypeCard(
           category = category,
           sumCents = sumCents,
-          compact = false,
           onClick = { onSelectCategory(pageIndex) },
           modifier = Modifier.weight(1f),
         )
@@ -339,16 +378,10 @@ private fun AccountTypeSummaryGrid(
 private fun SummaryTypeCard(
   category: AccountCategory,
   sumCents: Long,
-  compact: Boolean,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val shape = RoundedCornerShape(if (compact) 18.dp else 20.dp)
-  val iconSize = if (compact) 16.dp else 18.dp
-  val labelStyle =
-    if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge
-  val balanceStyle =
-    if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge
+  val shape = RoundedCornerShape(20.dp)
 
   Surface(
     shape = shape,
@@ -361,31 +394,26 @@ private fun SummaryTypeCard(
         .testTag("account_type_card_${category.name}"),
   ) {
     Column(
-      modifier =
-        Modifier.fillMaxWidth()
-          .padding(
-            horizontal = if (compact) 10.dp else 14.dp,
-            vertical = if (compact) 12.dp else 14.dp,
-          ),
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
       verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
       Icon(
         imageVector = category.icon(),
         contentDescription = null,
         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.size(iconSize),
+        modifier = Modifier.size(18.dp),
       )
       Spacer(modifier = Modifier.height(2.dp))
       Text(
         text = category.shortDisplayName(),
-        style = labelStyle,
+        style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )
       Text(
         text = formatCurrencyCents(sumCents),
-        style = balanceStyle,
+        style = MaterialTheme.typography.titleMedium,
         fontWeight = FontWeight.Bold,
         color = MaterialTheme.colorScheme.onSurface,
         maxLines = 1,
@@ -591,6 +619,7 @@ private fun CategoryEmptyCard(
 @Composable
 private fun CapsulePagerBottomNav(
   selectedIndex: Int,
+  pagerState: PagerState,
   onSelectCategory: (Int) -> Unit,
   onAddClick: () -> Unit,
 ) {
@@ -603,7 +632,7 @@ private fun CapsulePagerBottomNav(
   ) {
     Row(
       modifier = Modifier.fillMaxWidth().widthIn(max = 600.dp),
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       Surface(
@@ -613,41 +642,48 @@ private fun CapsulePagerBottomNav(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
         modifier = Modifier.weight(1f).testTag("bottom_capsule_nav"),
       ) {
-        Row(
-          modifier = Modifier.fillMaxWidth().padding(4.dp),
-          horizontalArrangement = Arrangement.spacedBy(2.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          PagerCategories.forEachIndexed { index, category ->
-            val isSelected = selectedIndex == index
-            val pillColor =
-              if (isSelected) MaterialTheme.colorScheme.onSurface else Color.Transparent
-            val contentColor =
-              if (isSelected) {
-                MaterialTheme.colorScheme.surface
-              } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-              }
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(4.dp)) {
+          val tabCount = PagerCategories.size
+          val slotWidth = maxWidth / tabCount
+          val slotWidthPx = with(LocalDensity.current) { slotWidth.toPx() }
 
-            Surface(
-              shape = CircleShape,
-              color = pillColor,
-              modifier =
-                Modifier.weight(1f)
-                  .height(48.dp)
-                  .clip(CircleShape)
-                  .clickable { onSelectCategory(index) }
-                  .testTag("nav_category_${category.name}"),
-            ) {
-              Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center,
+          // Continuous sliding pill synced to pagerState offset in the layout phase (zero recomposition lag)
+          Box(
+            modifier =
+              Modifier.offset {
+                  val fractionalPage =
+                    (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                      .coerceIn(0f, (tabCount - 1).toFloat())
+                  IntOffset((slotWidthPx * fractionalPage).roundToInt(), 0)
+                }
+                .width(slotWidth)
+                .height(48.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.secondaryContainer)
+          )
+
+          // Official Material 3 TabRow + Tab synced to global selectedIndex
+          TabRow(
+            selectedTabIndex = selectedIndex,
+            containerColor = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            indicator = {},
+            divider = {},
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            PagerCategories.forEachIndexed { index, category ->
+              Tab(
+                selected = selectedIndex == index,
+                onClick = { onSelectCategory(index) },
+                modifier =
+                  Modifier.height(48.dp)
+                    .clip(CircleShape)
+                    .testTag("nav_category_${category.name}"),
               ) {
-                Icon(
-                  imageVector = category.icon(),
-                  contentDescription = category.displayName,
-                  tint = contentColor,
-                  modifier = Modifier.size(20.dp),
+                PagerTabIcon(
+                  category = category,
+                  index = index,
+                  pagerState = pagerState,
                 )
               }
             }
@@ -655,27 +691,47 @@ private fun CapsulePagerBottomNav(
         }
       }
 
-      Surface(
+      FloatingActionButton(
+        onClick = onAddClick,
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.onSurface,
-        shadowElevation = 3.dp,
-        modifier =
-          Modifier.size(56.dp)
-            .clip(CircleShape)
-            .clickable(onClick = onAddClick)
-            .testTag("add_account_nav_button"),
+        containerColor = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 2.dp),
+        modifier = Modifier.size(56.dp).testTag("add_account_nav_button"),
       ) {
-        Box(contentAlignment = Alignment.Center) {
-          Icon(
-            imageVector = Icons.Rounded.Add,
-            contentDescription = stringResource(R.string.cd_add_account),
-            tint = MaterialTheme.colorScheme.surface,
-            modifier = Modifier.size(24.dp),
-          )
-        }
+        Icon(
+          imageVector = Icons.Rounded.Add,
+          contentDescription = stringResource(R.string.cd_add_account),
+          modifier = Modifier.size(24.dp),
+        )
       }
     }
   }
+}
+
+@Composable
+private fun PagerTabIcon(
+  category: AccountCategory,
+  index: Int,
+  pagerState: PagerState,
+) {
+  val fractionalPage =
+    (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+      .coerceIn(0f, (PagerCategories.size - 1).toFloat())
+  val distance = abs(fractionalPage - index).coerceIn(0f, 1f)
+  val tint =
+    lerp(
+      MaterialTheme.colorScheme.onSecondaryContainer,
+      MaterialTheme.colorScheme.onSurfaceVariant,
+      distance,
+    )
+
+  Icon(
+    imageVector = category.icon(),
+    contentDescription = category.displayName,
+    tint = tint,
+    modifier = Modifier.size(20.dp),
+  )
 }
 
 private fun AccountCategory.shortDisplayName(): String {

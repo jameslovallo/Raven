@@ -611,7 +611,7 @@ fun EditAccountSheet(
           Icon(
             imageVector = Icons.Rounded.DeleteOutline,
             contentDescription = "Remove account",
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = MaterialTheme.colorScheme.error,
           )
         }
       }

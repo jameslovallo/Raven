@@ -39,6 +39,7 @@ data class RavenUiState(
   val accounts: List<AccountItem> = emptyList(),
   val connections: List<LinkedConnection> = emptyList(),
   val categoryGroups: List<CategoryGroup> = emptyList(),
+  val selectedCategory: AccountCategory = AccountCategory.CHECKING,
   val totalAssetsCents: Long = 0L,
   val totalDebtsCents: Long = 0L,
   val netBalanceCents: Long = 0L,
@@ -67,6 +68,7 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
   private val resolutionFlow = MutableStateFlow<AuthorizationResult?>(null)
   private val plaidLinkTokenFlow = MutableStateFlow<String?>(null)
   private val passphraseHintFlow = MutableStateFlow("")
+  private val selectedCategoryFlow = MutableStateFlow(AccountCategory.CHECKING)
 
   private var pendingDriveAction: PendingDriveAction = PendingDriveAction.CONNECT_ONLY
   private var pendingDrivePassphrase: String = ""
@@ -84,6 +86,7 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
         resolutionFlow,
         plaidLinkTokenFlow,
         passphraseHintFlow,
+        selectedCategoryFlow,
       ) { values ->
         val loading = values[0] as Boolean
         @Suppress("UNCHECKED_CAST")
@@ -98,12 +101,14 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
         val resolution = values[8] as AuthorizationResult?
         val plaidToken = values[9] as String?
         val passphrase = values[10] as String
+        val selectedCategory = values[11] as AccountCategory
 
         RavenUiState(
           isLoading = loading,
           accounts = accounts,
           connections = connections,
           categoryGroups = groupAccountsByCategory(accounts),
+          selectedCategory = selectedCategory,
           totalAssetsCents = computeTotalAssetsCents(accounts),
           totalDebtsCents = computeTotalDebtsCents(accounts),
           netBalanceCents = computeNetBalanceCents(accounts),
@@ -133,6 +138,10 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
       passphraseHintFlow.value = savedPass
       loadingFlow.value = false
     }
+  }
+
+  fun selectCategory(category: AccountCategory) {
+    selectedCategoryFlow.value = category
   }
 
   fun clearMessages() {
