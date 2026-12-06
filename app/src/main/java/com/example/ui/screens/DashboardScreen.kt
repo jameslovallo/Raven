@@ -487,20 +487,19 @@ private fun CategoryGroupSection(
       Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
       ) {
         Text(
           text = group.category.displayName,
           style = MaterialTheme.typography.titleLarge,
           fontWeight = FontWeight.Bold,
           color = MaterialTheme.colorScheme.onSurface,
-          modifier = Modifier.testTag("category_header_${group.category.name}"),
+          modifier = Modifier.alignByBaseline().testTag("category_header_${group.category.name}"),
         )
         Text(
           text = formatCurrencyCents(group.categorySumCents, wholeDollars = true),
           style = MaterialTheme.typography.titleMedium,
           color = MaterialTheme.colorScheme.onSurface,
-          modifier = Modifier.testTag("category_sum_${group.category.name}"),
+          modifier = Modifier.alignByBaseline().testTag("category_sum_${group.category.name}"),
         )
       }
 
