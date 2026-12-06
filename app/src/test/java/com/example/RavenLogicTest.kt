@@ -6,6 +6,7 @@ import com.example.data.model.InstitutionCatalog
 import com.example.data.model.computeNetBalanceCents
 import com.example.data.model.computeTotalAssetsCents
 import com.example.data.model.computeTotalDebtsCents
+import com.example.data.model.formatCompactCurrencyCents
 import com.example.data.model.formatCurrencyCents
 import com.example.data.model.groupAccountsByCategory
 import org.junit.Assert.assertEquals
@@ -67,5 +68,16 @@ class RavenLogicTest {
     assertEquals("uas", InstitutionCatalog.matchByInstitutionName("University Accounting Service")?.id)
     assertEquals("aaa_us_bank", InstitutionCatalog.matchByInstitutionName("AAA Daily Advantage")?.id)
     assertEquals("onity_mortgage", InstitutionCatalog.matchByInstitutionName("Onity Mortgage")?.id)
+  }
+
+  @Test
+  fun `compact currency formatting fits capsule bottom nav across scales`() {
+    assertEquals("$0", formatCompactCurrencyCents(0L))
+    assertEquals("$42.50", formatCompactCurrencyCents(4_250L))
+    assertEquals("$450", formatCompactCurrencyCents(45_000L))
+    assertEquals("$4,250", formatCompactCurrencyCents(425_000L))
+    assertEquals("$12.5k", formatCompactCurrencyCents(1_250_000L))
+    assertEquals("-$142k", formatCompactCurrencyCents(-14_200_000L))
+    assertEquals("$1.2M", formatCompactCurrencyCents(120_000_000L))
   }
 }

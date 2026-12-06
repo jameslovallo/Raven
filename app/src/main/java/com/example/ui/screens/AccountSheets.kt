@@ -216,14 +216,14 @@ private fun PlaidConnectContent(
     if (!isPlaidConfigured) {
       Surface(
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = Modifier.fillMaxWidth(),
       ) {
         Text(
           text =
             "Set PLAID_CLIENT_ID and PLAID_SECRET in the AI Studio Secrets panel to activate live Plaid Link.",
           style = MaterialTheme.typography.bodyMedium,
-          color = MaterialTheme.colorScheme.onTertiaryContainer,
+          color = MaterialTheme.colorScheme.onSurface,
           modifier = Modifier.padding(14.dp),
         )
       }
@@ -611,7 +611,7 @@ fun EditAccountSheet(
           Icon(
             imageVector = Icons.Rounded.DeleteOutline,
             contentDescription = "Remove account",
-            tint = MaterialTheme.colorScheme.error,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
           )
         }
       }

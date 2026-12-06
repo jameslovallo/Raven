@@ -282,6 +282,33 @@ fun formatCurrencyCents(
   }
 }
 
+fun formatCompactCurrencyCents(cents: Long): String {
+  if (cents == 0L) return "$0"
+  val sign = if (cents < 0) "-" else ""
+  val absCents = kotlin.math.abs(cents)
+  val absDollars = absCents / 100.0
+  return when {
+    absCents < 10_000L && absCents % 100L != 0L ->
+      String.format(Locale.US, "%s$%.2f", sign, absDollars)
+    absCents < 100_000L ->
+      String.format(Locale.US, "%s$%.0f", sign, absDollars)
+    absCents < 1_000_000L ->
+      String.format(Locale.US, "%s$%,d", sign, kotlin.math.round(absDollars).toLong())
+    absCents < 10_000_000L -> {
+      val k = absDollars / 1_000.0
+      val text = String.format(Locale.US, "%.1f", k).removeSuffix(".0")
+      "${sign}$${text}k"
+    }
+    absCents < 100_000_000L ->
+      String.format(Locale.US, "%s$%.0fk", sign, absDollars / 1_000.0)
+    else -> {
+      val m = absDollars / 1_000_000.0
+      val text = String.format(Locale.US, "%.1f", m).removeSuffix(".0")
+      "${sign}$${text}M"
+    }
+  }
+}
+
 fun computeTotalAssetsCents(accounts: List<AccountItem>): Long {
   return accounts
     .filterNot { it.category.isLiability }

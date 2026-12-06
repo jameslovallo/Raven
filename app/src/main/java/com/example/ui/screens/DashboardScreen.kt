@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,13 +17,16 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -37,7 +41,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
@@ -55,9 +58,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -75,6 +81,22 @@ import com.example.ui.PendingDriveAction
 import com.example.ui.RavenUiState
 import com.example.ui.components.InstitutionLogo
 import com.example.ui.components.RavenEmblem
+import kotlinx.coroutines.launch
+
+private val SummaryRowTop =
+  listOf(
+    AccountCategory.CHECKING,
+    AccountCategory.SAVINGS,
+    AccountCategory.RETIREMENT,
+  )
+
+private val SummaryRowBottom =
+  listOf(
+    AccountCategory.CREDIT_CARDS,
+    AccountCategory.LOANS_MORTGAGE,
+  )
+
+private val PagerCategories = SummaryRowTop + SummaryRowBottom
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -106,6 +128,10 @@ fun DashboardScreen(
   onClearMessages: () -> Unit,
 ) {
   val snackbarHostState = remember { SnackbarHostState() }
+  val coroutineScope = rememberCoroutineScope()
+  val pagerState = rememberPagerState(initialPage = 0, pageCount = { PagerCategories.size })
+  val selectedPageIndex = pagerState.targetPage
+
   var showAddSheet by remember { mutableStateOf(false) }
   var showSyncSheet by remember { mutableStateOf(false) }
   var editingAccount by remember { mutableStateOf<AccountItem?>(null) }
@@ -117,6 +143,9 @@ fun DashboardScreen(
       onClearMessages()
     }
   }
+
+  val groupByCategory =
+    remember(uiState.categoryGroups) { uiState.categoryGroups.associateBy { it.category } }
 
   Scaffold(
     contentWindowInsets = WindowInsets.safeDrawing,
@@ -137,27 +166,21 @@ fun DashboardScreen(
           }
         },
         title = {
-          Column(verticalArrangement = Arrangement.Center) {
-            Text(
-              text = formatCurrencyCents(uiState.totalAssetsCents),
-              style = MaterialTheme.typography.titleMedium,
-              color = MaterialTheme.colorScheme.onBackground,
-              modifier = Modifier.testTag("header_assets_amount"),
-            )
-            Text(
-              text = "-${formatCurrencyCents(uiState.totalDebtsCents)}",
-              style = MaterialTheme.typography.labelMedium,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.testTag("header_debts_amount"),
-            )
-          }
+          Text(
+            text = formatCurrencyCents(uiState.netBalanceCents),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.testTag("header_net_worth"),
+          )
         },
         actions = {
           FilledTonalIconButton(
             onClick = { showSyncSheet = true },
             colors =
               IconButtonDefaults.filledTonalIconButtonColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = MaterialTheme.colorScheme.onSurface,
               ),
             modifier = Modifier.padding(end = 8.dp).testTag("sync_sheet_button"),
           ) {
@@ -169,19 +192,14 @@ fun DashboardScreen(
         },
       )
     },
-    floatingActionButton = {
-      FloatingActionButton(
-        onClick = { showAddSheet = true },
-        shape = RoundedCornerShape(20.dp),
-        containerColor = MaterialTheme.colorScheme.primaryContainer,
-        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-        modifier = Modifier.testTag("add_account_fab"),
-      ) {
-        Icon(
-          imageVector = Icons.Rounded.Add,
-          contentDescription = stringResource(R.string.cd_add_account),
-        )
-      }
+    bottomBar = {
+      CapsulePagerBottomNav(
+        selectedIndex = selectedPageIndex,
+        onSelectCategory = { index ->
+          coroutineScope.launch { pagerState.animateScrollToPage(index) }
+        },
+        onAddClick = { showAddSheet = true },
+      )
     },
   ) { innerPadding ->
     PullToRefreshBox(
@@ -190,33 +208,35 @@ fun DashboardScreen(
       modifier = Modifier.fillMaxSize().padding(innerPadding),
       contentAlignment = Alignment.TopCenter,
     ) {
-      LazyColumn(
+      Column(
         modifier = Modifier.fillMaxSize().widthIn(max = 600.dp),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 96.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
       ) {
-        // Grid of account type cards with combined balances
-        item(key = "account_type_grid") {
-          AccountTypeGrid(
-            categoryGroups = uiState.categoryGroups,
-            onCategoryClick = { showAddSheet = true },
-          )
-        }
+        AccountTypeSummaryGrid(
+          groupByCategory = groupByCategory,
+          onSelectCategory = { index ->
+            coroutineScope.launch { pagerState.animateScrollToPage(index) }
+          },
+          modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+        )
 
-        if (!uiState.isLoading && uiState.categoryGroups.isEmpty()) {
-          item(key = "empty_state") {
-            EmptyDashboardCard(
-              onAddClick = { showAddSheet = true },
-              onImportClick = { showSyncSheet = true },
-            )
-          }
-        } else {
-          items(uiState.categoryGroups, key = { it.category.name }) { group ->
-            CategoryGroupSection(
-              group = group,
-              onAccountClick = { account -> editingAccount = account },
-            )
-          }
+        Spacer(modifier = Modifier.height(6.dp))
+
+        HorizontalPager(
+          state = pagerState,
+          modifier = Modifier.fillMaxWidth().weight(1f).testTag("category_pager"),
+        ) { pageIndex ->
+          val category = PagerCategories[pageIndex]
+          val group = groupByCategory[category]
+          CategoryPagerPage(
+            category = category,
+            group = group,
+            hasAnyAccounts = uiState.accounts.isNotEmpty(),
+            isLoading = uiState.isLoading,
+            onAccountClick = { account -> editingAccount = account },
+            onAddClick = { showAddSheet = true },
+            onImportClick = { showSyncSheet = true },
+          )
         }
       }
     }
@@ -268,109 +288,106 @@ fun DashboardScreen(
 }
 
 @Composable
-private fun AccountTypeGrid(
-  categoryGroups: List<CategoryGroup>,
-  onCategoryClick: (AccountCategory) -> Unit,
+private fun AccountTypeSummaryGrid(
+  groupByCategory: Map<AccountCategory, CategoryGroup>,
+  onSelectCategory: (Int) -> Unit,
+  modifier: Modifier = Modifier,
 ) {
-  val sumByCategory = remember(categoryGroups) {
-    categoryGroups.associate { it.category to it.categorySumCents }
-  }
-  val rows = remember { AccountCategory.entries.chunked(2) }
-
   Column(
-    modifier = Modifier.fillMaxWidth().testTag("account_type_grid"),
-    verticalArrangement = Arrangement.spacedBy(10.dp),
+    modifier = modifier.fillMaxWidth().testTag("account_type_grid"),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
-    rows.forEach { rowCategories ->
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-      ) {
-        rowCategories.forEach { category ->
-          val sumCents = sumByCategory[category] ?: 0L
-          AccountTypeCard(
-            category = category,
-            sumCents = sumCents,
-            onClick = { onCategoryClick(category) },
-            modifier = Modifier.weight(1f),
-          )
-        }
+    // Row 1: Checking, Savings, Retirement
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      SummaryRowTop.forEach { category ->
+        val pageIndex = PagerCategories.indexOf(category)
+        val sumCents = groupByCategory[category]?.categorySumCents ?: 0L
+        SummaryTypeCard(
+          category = category,
+          sumCents = sumCents,
+          compact = true,
+          onClick = { onSelectCategory(pageIndex) },
+          modifier = Modifier.weight(1f),
+        )
+      }
+    }
+
+    // Row 2: Credit Cards, Loans
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      SummaryRowBottom.forEach { category ->
+        val pageIndex = PagerCategories.indexOf(category)
+        val sumCents = groupByCategory[category]?.categorySumCents ?: 0L
+        SummaryTypeCard(
+          category = category,
+          sumCents = sumCents,
+          compact = false,
+          onClick = { onSelectCategory(pageIndex) },
+          modifier = Modifier.weight(1f),
+        )
       }
     }
   }
 }
 
 @Composable
-private fun AccountTypeCard(
+private fun SummaryTypeCard(
   category: AccountCategory,
   sumCents: Long,
+  compact: Boolean,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val hasBalance = sumCents != 0L
-  val containerColor =
-    when {
-      !hasBalance -> MaterialTheme.colorScheme.surfaceContainerLow
-      category.isLiability -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f)
-      else -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.78f)
-    }
-  val contentColor =
-    when {
-      !hasBalance -> MaterialTheme.colorScheme.onSurface
-      category.isLiability -> MaterialTheme.colorScheme.onTertiaryContainer
-      else -> MaterialTheme.colorScheme.onSecondaryContainer
-    }
-  val iconTint =
-    when {
-      !hasBalance -> MaterialTheme.colorScheme.onSurfaceVariant
-      else -> contentColor
-    }
+  val shape = RoundedCornerShape(if (compact) 18.dp else 20.dp)
+  val iconSize = if (compact) 16.dp else 18.dp
+  val labelStyle =
+    if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge
+  val balanceStyle =
+    if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge
 
   Surface(
-    shape = RoundedCornerShape(22.dp),
-    color = containerColor,
-    tonalElevation = if (hasBalance) 1.dp else 0.dp,
+    shape = shape,
+    color = MaterialTheme.colorScheme.surfaceContainerLow,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
     modifier =
       modifier
+        .clip(shape)
         .clickable(onClick = onClick)
         .testTag("account_type_card_${category.name}"),
   ) {
     Column(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-      verticalArrangement = Arrangement.spacedBy(10.dp),
+      modifier =
+        Modifier.fillMaxWidth()
+          .padding(
+            horizontal = if (compact) 10.dp else 14.dp,
+            vertical = if (compact) 12.dp else 14.dp,
+          ),
+      verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        Surface(
-          shape = RoundedCornerShape(10.dp),
-          color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
-          modifier = Modifier.size(30.dp),
-        ) {
-          Box(contentAlignment = Alignment.Center) {
-            Icon(
-              imageVector = category.icon(),
-              contentDescription = null,
-              tint = iconTint,
-              modifier = Modifier.size(18.dp),
-            )
-          }
-        }
-        Text(
-          text = category.displayName,
-          style = MaterialTheme.typography.labelLarge,
-          color = contentColor.copy(alpha = if (hasBalance) 0.88f else 0.72f),
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
-      }
-
+      Icon(
+        imageVector = category.icon(),
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.size(iconSize),
+      )
+      Spacer(modifier = Modifier.height(2.dp))
+      Text(
+        text = category.shortDisplayName(),
+        style = labelStyle,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
       Text(
         text = formatCurrencyCents(sumCents),
-        style = MaterialTheme.typography.titleLarge,
+        style = balanceStyle,
         fontWeight = FontWeight.Bold,
-        color = contentColor,
+        color = MaterialTheme.colorScheme.onSurface,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.testTag("account_type_sum_${category.name}"),
@@ -379,13 +396,35 @@ private fun AccountTypeCard(
   }
 }
 
-private fun AccountCategory.icon(): ImageVector {
-  return when (this) {
-    AccountCategory.CHECKING -> Icons.Rounded.AccountBalance
-    AccountCategory.SAVINGS -> Icons.Rounded.Savings
-    AccountCategory.CREDIT_CARDS -> Icons.Rounded.CreditCard
-    AccountCategory.LOANS_MORTGAGE -> Icons.Rounded.HomeWork
-    AccountCategory.RETIREMENT -> Icons.Rounded.TrendingUp
+@Composable
+private fun CategoryPagerPage(
+  category: AccountCategory,
+  group: CategoryGroup?,
+  hasAnyAccounts: Boolean,
+  isLoading: Boolean,
+  onAccountClick: (AccountItem) -> Unit,
+  onAddClick: () -> Unit,
+  onImportClick: () -> Unit,
+) {
+  LazyColumn(
+    modifier = Modifier.fillMaxSize().testTag("pager_page_${category.name}"),
+    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 16.dp),
+    verticalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
+    if (group != null && group.accounts.isNotEmpty()) {
+      item(key = "section_${category.name}") {
+        CategoryGroupSection(group = group, onAccountClick = onAccountClick)
+      }
+    } else if (!isLoading) {
+      item(key = "empty_${category.name}") {
+        CategoryEmptyCard(
+          category = category,
+          showImportAction = !hasAnyAccounts,
+          onAddClick = onAddClick,
+          onImportClick = onImportClick,
+        )
+      }
+    }
   }
 }
 
@@ -482,42 +521,49 @@ private fun CategoryGroupSection(
 }
 
 @Composable
-private fun EmptyDashboardCard(
+private fun CategoryEmptyCard(
+  category: AccountCategory,
+  showImportAction: Boolean,
   onAddClick: () -> Unit,
   onImportClick: () -> Unit,
 ) {
   Surface(
-    shape = RoundedCornerShape(26.dp),
+    shape = RoundedCornerShape(24.dp),
     color = MaterialTheme.colorScheme.surfaceContainerLow,
     modifier = Modifier.fillMaxWidth(),
   ) {
     Column(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 32.dp),
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 28.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
       Surface(
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        modifier = Modifier.size(64.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.size(56.dp),
       ) {
         Box(contentAlignment = Alignment.Center) {
-          RavenEmblem(size = 32.dp, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+          Icon(
+            imageVector = category.icon(),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(26.dp),
+          )
         }
       }
-      Spacer(modifier = Modifier.height(16.dp))
+      Spacer(modifier = Modifier.height(14.dp))
       Text(
-        text = stringResource(R.string.empty_title),
-        style = MaterialTheme.typography.titleLarge,
+        text = "No ${category.displayName.lowercase()} accounts",
+        style = MaterialTheme.typography.titleMedium,
         textAlign = TextAlign.Center,
       )
       Spacer(modifier = Modifier.height(6.dp))
       Text(
-        text = "Connect institutions via Plaid or SimpleFIN, or import an encrypted YAML config.",
+        text = "Connect via Plaid or SimpleFIN, or add a balance manually.",
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
       )
-      Spacer(modifier = Modifier.height(20.dp))
+      Spacer(modifier = Modifier.height(18.dp))
       Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Button(
           onClick = onAddClick,
@@ -528,14 +574,126 @@ private fun EmptyDashboardCard(
           Spacer(modifier = Modifier.width(6.dp))
           Text(stringResource(R.string.add_account_action))
         }
-        FilledTonalButton(
-          onClick = onImportClick,
-          shape = RoundedCornerShape(16.dp),
-          modifier = Modifier.testTag("empty_import_button"),
-        ) {
-          Text(stringResource(R.string.import_config_action))
+        if (showImportAction) {
+          FilledTonalButton(
+            onClick = onImportClick,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.testTag("empty_import_button"),
+          ) {
+            Text(stringResource(R.string.import_config_action))
+          }
         }
       }
     }
+  }
+}
+
+@Composable
+private fun CapsulePagerBottomNav(
+  selectedIndex: Int,
+  onSelectCategory: (Int) -> Unit,
+  onAddClick: () -> Unit,
+) {
+  Box(
+    modifier =
+      Modifier.fillMaxWidth()
+        .windowInsetsPadding(WindowInsets.navigationBars)
+        .padding(horizontal = 14.dp, vertical = 10.dp),
+    contentAlignment = Alignment.Center,
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth().widthIn(max = 600.dp),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shadowElevation = 3.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+        modifier = Modifier.weight(1f).testTag("bottom_capsule_nav"),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(4.dp),
+          horizontalArrangement = Arrangement.spacedBy(2.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          PagerCategories.forEachIndexed { index, category ->
+            val isSelected = selectedIndex == index
+            val pillColor =
+              if (isSelected) MaterialTheme.colorScheme.onSurface else Color.Transparent
+            val contentColor =
+              if (isSelected) {
+                MaterialTheme.colorScheme.surface
+              } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+              }
+
+            Surface(
+              shape = CircleShape,
+              color = pillColor,
+              modifier =
+                Modifier.weight(1f)
+                  .height(48.dp)
+                  .clip(CircleShape)
+                  .clickable { onSelectCategory(index) }
+                  .testTag("nav_category_${category.name}"),
+            ) {
+              Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+              ) {
+                Icon(
+                  imageVector = category.icon(),
+                  contentDescription = category.displayName,
+                  tint = contentColor,
+                  modifier = Modifier.size(20.dp),
+                )
+              }
+            }
+          }
+        }
+      }
+
+      Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.onSurface,
+        shadowElevation = 3.dp,
+        modifier =
+          Modifier.size(56.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onAddClick)
+            .testTag("add_account_nav_button"),
+      ) {
+        Box(contentAlignment = Alignment.Center) {
+          Icon(
+            imageVector = Icons.Rounded.Add,
+            contentDescription = stringResource(R.string.cd_add_account),
+            tint = MaterialTheme.colorScheme.surface,
+            modifier = Modifier.size(24.dp),
+          )
+        }
+      }
+    }
+  }
+}
+
+private fun AccountCategory.shortDisplayName(): String {
+  return when (this) {
+    AccountCategory.CHECKING -> "Checking"
+    AccountCategory.SAVINGS -> "Savings"
+    AccountCategory.CREDIT_CARDS -> "Credit Cards"
+    AccountCategory.LOANS_MORTGAGE -> "Loans"
+    AccountCategory.RETIREMENT -> "Retirement"
+  }
+}
+
+private fun AccountCategory.icon(): ImageVector {
+  return when (this) {
+    AccountCategory.CHECKING -> Icons.Rounded.AccountBalance
+    AccountCategory.SAVINGS -> Icons.Rounded.Savings
+    AccountCategory.CREDIT_CARDS -> Icons.Rounded.CreditCard
+    AccountCategory.LOANS_MORTGAGE -> Icons.Rounded.HomeWork
+    AccountCategory.RETIREMENT -> Icons.Rounded.TrendingUp
   }
 }
