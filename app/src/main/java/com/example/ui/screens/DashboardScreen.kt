@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -37,7 +36,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalance
-import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -156,8 +155,7 @@ fun DashboardScreen(
     rememberPagerState(initialPage = selectedGlobalIndex, pageCount = { PagerSections.size })
 
   var showAddSheet by remember { mutableStateOf(false) }
-  var showSyncSheet by remember { mutableStateOf(false) }
-  var showAllAccountsSheet by remember { mutableStateOf(false) }
+  var showSettingsSheet by remember { mutableStateOf(false) }
   var editingAccount by remember { mutableStateOf<AccountItem?>(null) }
 
   val currentSelectedSection by rememberUpdatedState(uiState.selectedSection)
@@ -226,17 +224,17 @@ fun DashboardScreen(
         },
         actions = {
           FilledTonalIconButton(
-            onClick = { showAllAccountsSheet = true },
+            onClick = { showSettingsSheet = true },
             colors =
               IconButtonDefaults.filledTonalIconButtonColors(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 contentColor = MaterialTheme.colorScheme.onSurface,
               ),
-            modifier = Modifier.padding(end = 8.dp).testTag("all_accounts_button"),
+            modifier = Modifier.padding(end = 8.dp).testTag("settings_button"),
           ) {
             Icon(
-              imageVector = Icons.Rounded.AccountCircle,
-              contentDescription = "All accounts",
+              imageVector = Icons.Rounded.Settings,
+              contentDescription = "Settings",
             )
           }
         },
@@ -281,7 +279,7 @@ fun DashboardScreen(
             isLoading = uiState.isLoading,
             onAccountClick = { account -> editingAccount = account },
             onAddClick = { showAddSheet = true },
-            onImportClick = { showSyncSheet = true },
+            onImportClick = { showSettingsSheet = true },
           )
         }
       }
@@ -317,138 +315,21 @@ fun DashboardScreen(
     )
   }
 
-  if (showSyncSheet) {
-    SyncSheet(
+  if (showSettingsSheet) {
+    SettingsSheet(
+      accounts = uiState.accounts,
       syncMetadata = uiState.syncMetadata,
       liveConnectionCount = uiState.connections.size,
       savedPassphraseHint = uiState.savedPassphraseHint,
       isSyncing = uiState.isSyncing,
-      onDismiss = { showSyncSheet = false },
+      onDismiss = { showSettingsSheet = false },
+      onDeleteAccount = { id -> onDeleteAccount(id) },
       onPickLocalFolder = onPickLocalFolder,
       onUnlinkLocalFolder = onUnlinkLocalFolder,
       onPushLocal = onPushLocal,
       onPullLocal = onPullLocal,
       onDriveSync = onDriveSync,
     )
-  }
-
-  if (showAllAccountsSheet) {
-    AllAccountsSheet(
-      accounts = uiState.accounts,
-      onDismiss = { showAllAccountsSheet = false },
-      onDeleteAccount = { id -> onDeleteAccount(id) },
-    )
-  }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun AllAccountsSheet(
-  accounts: List<AccountItem>,
-  onDismiss: () -> Unit,
-  onDeleteAccount: (String) -> Unit,
-) {
-  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-  val sortedAccounts =
-    remember(accounts) { accounts.sortedBy { it.institutionName.lowercase() } }
-
-  ModalBottomSheet(
-    onDismissRequest = onDismiss,
-    sheetState = sheetState,
-    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-  ) {
-    Column(
-      modifier =
-        Modifier.fillMaxWidth()
-          .windowInsetsPadding(WindowInsets.navigationBars)
-          .padding(bottom = 24.dp),
-    ) {
-      Text(
-        text = "All Accounts",
-        style = MaterialTheme.typography.headlineSmall,
-        fontWeight = FontWeight.Bold,
-        modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-      )
-      Spacer(modifier = Modifier.height(8.dp))
-      if (sortedAccounts.isEmpty()) {
-        Box(
-          modifier = Modifier.fillMaxWidth().padding(32.dp),
-          contentAlignment = Alignment.Center,
-        ) {
-          Text(
-            text = "No accounts added yet",
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
-      } else {
-        LazyColumn(
-          modifier = Modifier.fillMaxWidth().heightIn(max = 450.dp),
-          contentPadding = PaddingValues(horizontal = 8.dp),
-        ) {
-          items(sortedAccounts, key = { it.id }) { account ->
-            Row(
-              modifier =
-                Modifier.fillMaxWidth()
-                  .padding(horizontal = 16.dp, vertical = 10.dp)
-                  .testTag("all_accounts_row_${account.id}"),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f),
-              ) {
-                InstitutionLogo(
-                  institutionId = account.institutionId,
-                  institutionName = account.institutionName,
-                  size = 36.dp,
-                  logoBase64 = account.logoBase64,
-                  logoUrl = account.logoUrl,
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                  Text(
-                    text = account.institutionName,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                  )
-                  if (account.accountLabel.isNotBlank()) {
-                    Text(
-                      text = account.accountLabel,
-                      style = MaterialTheme.typography.bodyMedium,
-                      color = MaterialTheme.colorScheme.onSurfaceVariant,
-                      maxLines = 1,
-                      overflow = TextOverflow.Ellipsis,
-                    )
-                  }
-                }
-              }
-              Spacer(modifier = Modifier.width(8.dp))
-              IconButton(
-                onClick = { onDeleteAccount(account.id) },
-                modifier = Modifier.testTag("remove_account_${account.id}"),
-              ) {
-                Icon(
-                  imageVector = Icons.Rounded.DeleteOutline,
-                  contentDescription = "Remove account",
-                  tint = MaterialTheme.colorScheme.error,
-                )
-              }
-            }
-            if (account != sortedAccounts.last()) {
-              HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 16.dp),
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
-              )
-            }
-          }
-        }
-      }
-    }
   }
 }
 
@@ -662,11 +543,15 @@ private fun CategoryGroupSection(
             }
 
             accounts.forEachIndexed { accountIndex, account ->
+              val isLastItem =
+                institutionIndex == institutionGroups.lastIndex &&
+                  accountIndex == accounts.lastIndex
+              val bottomPadding = if (isLastItem) 24.dp else 10.dp
               Row(
                 modifier =
                   Modifier.fillMaxWidth()
                     .clickable { onAccountClick(account) }
-                    .padding(start = 56.dp, end = 16.dp, top = 8.dp, bottom = 10.dp)
+                    .padding(start = 56.dp, end = 16.dp, top = 8.dp, bottom = bottomPadding)
                     .testTag("account_row_${account.id}"),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
