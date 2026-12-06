@@ -499,7 +499,7 @@ private fun CategoryGroupSection(
         Text(
           text = formatCurrencyCents(group.categorySumCents, wholeDollars = true),
           style = MaterialTheme.typography.titleMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          color = MaterialTheme.colorScheme.onSurface,
           modifier = Modifier.testTag("category_sum_${group.category.name}"),
         )
       }
@@ -520,7 +520,7 @@ private fun CategoryGroupSection(
             Row(
               modifier =
                 Modifier.fillMaxWidth()
-                  .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+                  .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp),
               verticalAlignment = Alignment.CenterVertically,
             ) {
               InstitutionLogo(
@@ -574,7 +574,7 @@ private fun CategoryGroupSection(
                     ),
                   style = MaterialTheme.typography.titleMedium,
                   fontWeight = FontWeight.SemiBold,
-                  color = MaterialTheme.colorScheme.onSurface,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
                   modifier = Modifier.testTag("account_balance_${account.id}"),
                 )
               }
