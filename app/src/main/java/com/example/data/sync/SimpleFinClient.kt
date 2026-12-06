@@ -5,6 +5,7 @@ import com.example.data.model.AccountCategory
 import com.example.data.model.AccountItem
 import com.example.data.model.InstitutionCatalog
 import com.example.data.model.SyncProvider
+import com.example.data.model.institutionIconUrl
 import java.io.IOException
 import java.net.URI
 import java.nio.charset.StandardCharsets
@@ -104,12 +105,16 @@ class SimpleFinClient(
       val accountName = obj.optString("name").ifBlank { "Account" }
       val currency = obj.optString("currency", "USD").ifBlank { "USD" }
       val orgObj = obj.optJSONObject("org")
+      val orgDomainOrUrl =
+        orgObj?.optString("domain")?.takeIf { it.isNotBlank() }
+          ?: orgObj?.optString("url")?.takeIf { it.isNotBlank() }
       val orgName = orgObj?.optString("name").orEmpty().ifBlank {
-        orgObj?.optString("domain").orEmpty().ifBlank { "SimpleFIN Institution" }
+        orgDomainOrUrl.orEmpty().ifBlank { "SimpleFIN Institution" }
       }
       val balanceDouble = obj.optString("balance", "0").toDoubleOrNull() ?: 0.0
       val matchedBrand = InstitutionCatalog.matchByInstitutionName(orgName)
       val category = inferCategory(orgName, accountName, balanceDouble, matchedBrand?.defaultCategory)
+      val logoUrl = institutionIconUrl(orgDomainOrUrl ?: matchedBrand?.domain)
 
       result +=
         AccountItem(
@@ -124,6 +129,7 @@ class SimpleFinClient(
           provider = SyncProvider.SIMPLEFIN,
           connectionId = connectionId,
           externalAccountId = extId,
+          logoUrl = logoUrl,
         )
     }
     return result

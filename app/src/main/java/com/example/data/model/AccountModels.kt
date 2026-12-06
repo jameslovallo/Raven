@@ -31,6 +31,7 @@ data class InstitutionBrand(
   val brandColorHex: Long,
   val accentColorHex: Long,
   val aliases: List<String> = emptyList(),
+  val domain: String? = null,
 )
 
 data class LinkedConnection(
@@ -40,6 +41,8 @@ data class LinkedConnection(
   val institutionName: String,
   val credential: String,
   val lastSyncedEpochMs: Long = System.currentTimeMillis(),
+  val logoBase64: String? = null,
+  val logoUrl: String? = null,
 )
 
 data class AccountItem(
@@ -54,6 +57,8 @@ data class AccountItem(
   val provider: SyncProvider = SyncProvider.MANUAL,
   val connectionId: String? = null,
   val externalAccountId: String? = null,
+  val logoBase64: String? = null,
+  val logoUrl: String? = null,
 )
 
 data class CategoryGroup(
@@ -83,6 +88,7 @@ object InstitutionCatalog {
         brandColorHex = 0xFF18453B,
         accentColorHex = 0xFFFFFFFF,
         aliases = listOf("michigan state", "msufcu", "msu federal"),
+        domain = "msufcu.org",
       ),
       InstitutionBrand(
         id = "lake_trust",
@@ -92,8 +98,9 @@ object InstitutionCatalog {
         brandColorHex = 0xFF006B77,
         accentColorHex = 0xFFA6E3E9,
         aliases = listOf("lake trust"),
+        domain = "laketrust.org",
       ),
-      InstitutionBrand("chase", "Chase", "CH", AccountCategory.CHECKING, 0xFF117ACA, 0xFFFFFFFF),
+      InstitutionBrand("chase", "Chase", "CH", AccountCategory.CHECKING, 0xFF117ACA, 0xFFFFFFFF, domain = "chase.com"),
       InstitutionBrand(
         "bofa",
         "Bank of America",
@@ -102,6 +109,7 @@ object InstitutionCatalog {
         0xFF012169,
         0xFFE31837,
         aliases = listOf("bank of america", "bofa"),
+        domain = "bankofamerica.com",
       ),
       InstitutionBrand(
         "wells_fargo",
@@ -110,8 +118,9 @@ object InstitutionCatalog {
         AccountCategory.CHECKING,
         0xFFD71E28,
         0xFFFFCD41,
+        domain = "wellsfargo.com",
       ),
-      InstitutionBrand("citi", "Citibank", "CT", AccountCategory.CHECKING, 0xFF003B70, 0xFFEE1C25),
+      InstitutionBrand("citi", "Citibank", "CT", AccountCategory.CHECKING, 0xFF003B70, 0xFFEE1C25, domain = "citi.com"),
       InstitutionBrand(
         "us_bank",
         "U.S. Bank",
@@ -120,12 +129,13 @@ object InstitutionCatalog {
         0xFF0C2074,
         0xFFD62B1F,
         aliases = listOf("u.s. bank", "us bank", "usbank"),
+        domain = "usbank.com",
       ),
 
       // Savings
-      InstitutionBrand("ally", "Ally Bank", "AL", AccountCategory.SAVINGS, 0xFF5D2170, 0xFFFFFFFF),
-      InstitutionBrand("marcus", "Marcus", "MG", AccountCategory.SAVINGS, 0xFF1A1F2B, 0xFF7FA3D6),
-      InstitutionBrand("sofi", "SoFi", "SF", AccountCategory.SAVINGS, 0xFF00A2C7, 0xFFFFFFFF),
+      InstitutionBrand("ally", "Ally Bank", "AL", AccountCategory.SAVINGS, 0xFF5D2170, 0xFFFFFFFF, domain = "ally.com"),
+      InstitutionBrand("marcus", "Marcus", "MG", AccountCategory.SAVINGS, 0xFF1A1F2B, 0xFF7FA3D6, domain = "marcus.com"),
+      InstitutionBrand("sofi", "SoFi", "SF", AccountCategory.SAVINGS, 0xFF00A2C7, 0xFFFFFFFF, domain = "sofi.com"),
       InstitutionBrand(
         "wealthfront_cash",
         "Wealthfront",
@@ -133,6 +143,7 @@ object InstitutionCatalog {
         AccountCategory.SAVINGS,
         0xFF4840BB,
         0xFFFFFFFF,
+        domain = "wealthfront.com",
       ),
 
       // Credit Cards
@@ -144,6 +155,7 @@ object InstitutionCatalog {
         brandColorHex = 0xFFC8102E,
         accentColorHex = 0xFFFFFFFF,
         aliases = listOf("aaa", "aaa credit card", "aaa daily", "aaa travel"),
+        domain = "usbank.com",
       ),
       InstitutionBrand(
         "amex",
@@ -153,6 +165,7 @@ object InstitutionCatalog {
         0xFF006FCF,
         0xFFFFFFFF,
         aliases = listOf("amex", "american express"),
+        domain = "americanexpress.com",
       ),
       InstitutionBrand(
         "capital_one",
@@ -161,6 +174,7 @@ object InstitutionCatalog {
         AccountCategory.CREDIT_CARDS,
         0xFF004977,
         0xFFD03027,
+        domain = "capitalone.com",
       ),
       InstitutionBrand(
         "discover",
@@ -169,6 +183,7 @@ object InstitutionCatalog {
         AccountCategory.CREDIT_CARDS,
         0xFF23232F,
         0xFFFF6000,
+        domain = "discover.com",
       ),
       InstitutionBrand(
         "apple_card",
@@ -177,8 +192,9 @@ object InstitutionCatalog {
         AccountCategory.CREDIT_CARDS,
         0xFF2C2C2E,
         0xFFF5F5F7,
+        domain = "apple.com",
       ),
-      InstitutionBrand("bilt", "Bilt Rewards", "BL", AccountCategory.CREDIT_CARDS, 0xFF111111, 0xFFE5E5EA),
+      InstitutionBrand("bilt", "Bilt Rewards", "BL", AccountCategory.CREDIT_CARDS, 0xFF111111, 0xFFE5E5EA, domain = "biltrewards.com"),
 
       // Student Loans & Mortgage
       InstitutionBrand(
@@ -189,6 +205,7 @@ object InstitutionCatalog {
         brandColorHex = 0xFF0B3A63,
         accentColorHex = 0xFF4FD1C5,
         aliases = listOf("aidvantage"),
+        domain = "aidvantage.com",
       ),
       InstitutionBrand(
         id = "uas",
@@ -198,6 +215,7 @@ object InstitutionCatalog {
         brandColorHex = 0xFF2C3E6E,
         accentColorHex = 0xFFE2E8F0,
         aliases = listOf("uas", "university accounting"),
+        domain = "uaservice.com",
       ),
       InstitutionBrand(
         id = "onity_mortgage",
@@ -207,6 +225,7 @@ object InstitutionCatalog {
         brandColorHex = 0xFF173F6F,
         accentColorHex = 0xFF4ECDC4,
         aliases = listOf("onity", "phh mortgage", "ocwen"),
+        domain = "onitygroup.com",
       ),
       InstitutionBrand(
         id = "mohela",
@@ -216,6 +235,7 @@ object InstitutionCatalog {
         brandColorHex = 0xFF1E4D7B,
         accentColorHex = 0xFFFFFFFF,
         aliases = listOf("mohela"),
+        domain = "mohela.com",
       ),
       InstitutionBrand(
         id = "nelnet",
@@ -225,6 +245,7 @@ object InstitutionCatalog {
         brandColorHex = 0xFF1B5E20,
         accentColorHex = 0xFFA5D6A7,
         aliases = listOf("nelnet"),
+        domain = "nelnet.com",
       ),
 
       // Retirement & Long-Term Savings
@@ -236,9 +257,10 @@ object InstitutionCatalog {
         brandColorHex = 0xFF004785,
         accentColorHex = 0xFF00B5E2,
         aliases = listOf("empower", "personal capital"),
+        domain = "empower.com",
       ),
-      InstitutionBrand("vanguard", "Vanguard", "VG", AccountCategory.RETIREMENT, 0xFF96151D, 0xFFFFFFFF),
-      InstitutionBrand("fidelity", "Fidelity", "FD", AccountCategory.RETIREMENT, 0xFF367C2B, 0xFFFFFFFF),
+      InstitutionBrand("vanguard", "Vanguard", "VG", AccountCategory.RETIREMENT, 0xFF96151D, 0xFFFFFFFF, domain = "vanguard.com"),
+      InstitutionBrand("fidelity", "Fidelity", "FD", AccountCategory.RETIREMENT, 0xFF367C2B, 0xFFFFFFFF, domain = "fidelity.com"),
       InstitutionBrand(
         "schwab",
         "Charles Schwab",
@@ -247,11 +269,12 @@ object InstitutionCatalog {
         0xFF00A0DF,
         0xFFFFFFFF,
         aliases = listOf("schwab", "charles schwab"),
+        domain = "schwab.com",
       ),
-      InstitutionBrand("tiaa", "TIAA", "TI", AccountCategory.RETIREMENT, 0xFF005596, 0xFF8CC63F),
-      InstitutionBrand("betterment", "Betterment", "BM", AccountCategory.RETIREMENT, 0xFF1E50D0, 0xFF66B2FF),
-      InstitutionBrand("merrill", "Merrill Edge", "ML", AccountCategory.RETIREMENT, 0xFF00539B, 0xFFE31837),
-      InstitutionBrand("trowe", "T. Rowe Price", "TR", AccountCategory.RETIREMENT, 0xFF003E7E, 0xFF00A3E0),
+      InstitutionBrand("tiaa", "TIAA", "TI", AccountCategory.RETIREMENT, 0xFF005596, 0xFF8CC63F, domain = "tiaa.org"),
+      InstitutionBrand("betterment", "Betterment", "BM", AccountCategory.RETIREMENT, 0xFF1E50D0, 0xFF66B2FF, domain = "betterment.com"),
+      InstitutionBrand("merrill", "Merrill Edge", "ML", AccountCategory.RETIREMENT, 0xFF00539B, 0xFFE31837, domain = "ml.com"),
+      InstitutionBrand("trowe", "T. Rowe Price", "TR", AccountCategory.RETIREMENT, 0xFF003E7E, 0xFF00A3E0, domain = "troweprice.com"),
     )
 
   fun findById(id: String): InstitutionBrand? = institutions.firstOrNull { it.id == id }
@@ -265,6 +288,20 @@ object InstitutionCatalog {
         brand.aliases.any { alias -> normalized.contains(alias) }
     }
   }
+}
+
+fun institutionIconUrl(domainOrUrl: String?): String? {
+  val raw = domainOrUrl?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+  val host =
+    raw
+      .removePrefix("https://")
+      .removePrefix("http://")
+      .substringBefore('/')
+      .substringBefore('?')
+      .trim()
+      .lowercase(Locale.US)
+  if (host.isEmpty() || !host.contains('.')) return null
+  return "https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://$host&size=128"
 }
 
 fun formatCurrencyCents(

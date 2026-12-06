@@ -5,6 +5,7 @@ import com.example.data.model.AccountCategory
 import com.example.data.model.AccountItem
 import com.example.data.model.InstitutionCatalog
 import com.example.data.model.SyncProvider
+import com.example.data.model.institutionIconUrl
 import com.squareup.moshi.Json
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
@@ -45,6 +46,14 @@ interface PlaidRetrofitService {
 
   @POST("accounts/balance/get")
   suspend fun getBalances(@Body request: PlaidBalanceRequest): PlaidBalanceResponse
+
+  @POST("item/get")
+  suspend fun getItem(@Body request: PlaidItemGetRequest): PlaidItemGetResponse
+
+  @POST("institutions/get_by_id")
+  suspend fun getInstitutionById(
+    @Body request: PlaidInstitutionByIdRequest
+  ): PlaidInstitutionByIdResponse
 }
 
 data class PlaidUser(@Json(name = "client_user_id") val clientUserId: String)
@@ -96,6 +105,47 @@ data class PlaidAccountDto(
 )
 
 data class PlaidBalanceResponse(@Json(name = "accounts") val accounts: List<PlaidAccountDto>)
+
+data class PlaidItemGetRequest(
+  @Json(name = "client_id") val clientId: String,
+  @Json(name = "secret") val secret: String,
+  @Json(name = "access_token") val accessToken: String,
+)
+
+data class PlaidItemDto(@Json(name = "institution_id") val institutionId: String?)
+
+data class PlaidItemGetResponse(@Json(name = "item") val item: PlaidItemDto)
+
+data class PlaidInstitutionOptions(
+  @Json(name = "include_optional_metadata") val includeOptionalMetadata: Boolean = true
+)
+
+data class PlaidInstitutionByIdRequest(
+  @Json(name = "client_id") val clientId: String,
+  @Json(name = "secret") val secret: String,
+  @Json(name = "institution_id") val institutionId: String,
+  @Json(name = "country_codes") val countryCodes: List<String> = listOf("US"),
+  @Json(name = "options") val options: PlaidInstitutionOptions = PlaidInstitutionOptions(true),
+)
+
+data class PlaidInstitutionMetadata(
+  @Json(name = "institution_id") val institutionId: String?,
+  @Json(name = "name") val name: String?,
+  @Json(name = "logo") val logo: String?,
+  @Json(name = "url") val url: String?,
+  @Json(name = "primary_color") val primaryColor: String?,
+)
+
+data class PlaidInstitutionByIdResponse(
+  @Json(name = "institution") val institution: PlaidInstitutionMetadata
+)
+
+data class PlaidInstitutionVisuals(
+  val plaidInstitutionId: String?,
+  val name: String?,
+  val logoBase64: String?,
+  val logoUrl: String?,
+)
 
 class PlaidClient(
   private val clientId: String = BuildConfig.PLAID_CLIENT_ID,
@@ -164,11 +214,49 @@ class PlaidClient(
       )
     }
 
+  suspend fun fetchInstitutionVisuals(
+    accessToken: String,
+    plaidInstitutionIdHint: String? = null,
+  ): Result<PlaidInstitutionVisuals> = runCatching {
+    requireConfigured()
+    val resolvedPlaidInstId =
+      plaidInstitutionIdHint?.takeIf { it.isNotBlank() }
+        ?: api
+          .getItem(PlaidItemGetRequest(clientId = clientId, secret = secret, accessToken = accessToken))
+          .item
+          .institutionId
+          ?.takeIf { it.isNotBlank() }
+
+    if (resolvedPlaidInstId.isNullOrBlank()) {
+      return@runCatching PlaidInstitutionVisuals(null, null, null, null)
+    }
+
+    val inst =
+      api
+        .getInstitutionById(
+          PlaidInstitutionByIdRequest(
+            clientId = clientId,
+            secret = secret,
+            institutionId = resolvedPlaidInstId,
+          )
+        )
+        .institution
+
+    PlaidInstitutionVisuals(
+      plaidInstitutionId = inst.institutionId ?: resolvedPlaidInstId,
+      name = inst.name,
+      logoBase64 = inst.logo?.trim()?.takeIf { it.isNotBlank() },
+      logoUrl = institutionIconUrl(inst.url),
+    )
+  }
+
   suspend fun fetchBalances(
     accessToken: String,
     connectionId: String,
     institutionIdHint: String,
     institutionNameHint: String,
+    logoBase64: String? = null,
+    logoUrl: String? = null,
   ): Result<List<AccountItem>> = runCatching {
     requireConfigured()
     val response =
@@ -178,6 +266,7 @@ class PlaidClient(
     val matchedBrand = InstitutionCatalog.matchByInstitutionName(institutionNameHint)
     val resolvedInstId = matchedBrand?.id ?: institutionIdHint.ifBlank { "custom" }
     val resolvedInstName = matchedBrand?.name ?: institutionNameHint.ifBlank { "Institution" }
+    val resolvedLogoUrl = logoUrl ?: institutionIconUrl(matchedBrand?.domain)
     val now = System.currentTimeMillis()
 
     response.accounts.map { dto ->
@@ -195,6 +284,8 @@ class PlaidClient(
         provider = SyncProvider.PLAID,
         connectionId = connectionId,
         externalAccountId = dto.accountId,
+        logoBase64 = logoBase64,
+        logoUrl = resolvedLogoUrl,
       )
     }
   }
