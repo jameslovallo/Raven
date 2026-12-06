@@ -26,12 +26,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CloudSync
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.CreditCard
+import androidx.compose.material.icons.rounded.HomeWork
+import androidx.compose.material.icons.rounded.Savings
+import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material3.Button
-import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
@@ -45,6 +47,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -55,13 +58,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.AccountCategory
@@ -121,43 +123,36 @@ fun DashboardScreen(
     containerColor = MaterialTheme.colorScheme.background,
     snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
     topBar = {
-      CenterAlignedTopAppBar(
+      TopAppBar(
         colors =
-          TopAppBarDefaults.centerAlignedTopAppBarColors(
+          TopAppBarDefaults.topAppBarColors(
             containerColor = MaterialTheme.colorScheme.background
           ),
         navigationIcon = {
           Box(
-            modifier = Modifier.padding(start = 12.dp).size(48.dp),
+            modifier = Modifier.padding(start = 12.dp, end = 4.dp).size(48.dp),
             contentAlignment = Alignment.Center,
           ) {
             RavenEmblem(size = 24.dp, tint = MaterialTheme.colorScheme.onBackground)
           }
         },
         title = {
-          Text(
-            text = stringResource(R.string.app_name),
-            style = MaterialTheme.typography.titleLarge,
-          )
+          Column(verticalArrangement = Arrangement.Center) {
+            Text(
+              text = formatCurrencyCents(uiState.totalAssetsCents),
+              style = MaterialTheme.typography.titleMedium,
+              color = MaterialTheme.colorScheme.onBackground,
+              modifier = Modifier.testTag("header_assets_amount"),
+            )
+            Text(
+              text = "-${formatCurrencyCents(uiState.totalDebtsCents)}",
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.testTag("header_debts_amount"),
+            )
+          }
         },
         actions = {
-          if (uiState.connections.isNotEmpty()) {
-            FilledTonalIconButton(
-              onClick = onRefreshLiveBalances,
-              enabled = !uiState.isRefreshingBalances,
-              colors =
-                IconButtonDefaults.filledTonalIconButtonColors(
-                  containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                ),
-              modifier = Modifier.testTag("refresh_balances_button"),
-            ) {
-              Icon(
-                imageVector = Icons.Rounded.Refresh,
-                contentDescription = "Refresh live balances",
-              )
-            }
-            Spacer(modifier = Modifier.width(6.dp))
-          }
           FilledTonalIconButton(
             onClick = { showSyncSheet = true },
             colors =
@@ -200,14 +195,11 @@ fun DashboardScreen(
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
       ) {
-        // Total sum at the very top
-        item(key = "net_total_hero") {
-          NetTotalHeroCard(
-            netBalanceCents = uiState.netBalanceCents,
-            liveConnectionCount = uiState.connections.size,
-            hasSyncLinked =
-              uiState.syncMetadata.localFolderUri != null || uiState.syncMetadata.driveAuthorized,
-            onSyncClick = { showSyncSheet = true },
+        // Grid of account type cards with combined balances
+        item(key = "account_type_grid") {
+          AccountTypeGrid(
+            categoryGroups = uiState.categoryGroups,
+            onCategoryClick = { showAddSheet = true },
           )
         }
 
@@ -276,81 +268,124 @@ fun DashboardScreen(
 }
 
 @Composable
-private fun NetTotalHeroCard(
-  netBalanceCents: Long,
-  liveConnectionCount: Int,
-  hasSyncLinked: Boolean,
-  onSyncClick: () -> Unit,
+private fun AccountTypeGrid(
+  categoryGroups: List<CategoryGroup>,
+  onCategoryClick: (AccountCategory) -> Unit,
 ) {
-  val containerColor = MaterialTheme.colorScheme.primaryContainer
-  val glowColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.16f)
+  val sumByCategory = remember(categoryGroups) {
+    categoryGroups.associate { it.category to it.categorySumCents }
+  }
+  val rows = remember { AccountCategory.entries.chunked(2) }
 
-  Surface(
-    shape = RoundedCornerShape(28.dp),
-    color = containerColor,
-    tonalElevation = 2.dp,
-    modifier =
-      Modifier.fillMaxWidth()
-        .drawBehind {
-          drawCircle(
-            brush =
-              Brush.radialGradient(
-                colors = listOf(glowColor, glowColor.copy(alpha = 0f)),
-                center = Offset(size.width * 0.85f, size.height * 0.2f),
-                radius = size.width * 0.65f,
-              )
-          )
-        }
-        .testTag("total_balance_card"),
+  Column(
+    modifier = Modifier.fillMaxWidth().testTag("account_type_grid"),
+    verticalArrangement = Arrangement.spacedBy(10.dp),
   ) {
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 22.dp)) {
+    rows.forEach { rowCategories ->
       Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
       ) {
-        Text(
-          text = stringResource(R.string.total_balance_label),
-          style = MaterialTheme.typography.titleSmall,
-          color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
-        )
+        rowCategories.forEach { category ->
+          val sumCents = sumByCategory[category] ?: 0L
+          AccountTypeCard(
+            category = category,
+            sumCents = sumCents,
+            onClick = { onCategoryClick(category) },
+            modifier = Modifier.weight(1f),
+          )
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun AccountTypeCard(
+  category: AccountCategory,
+  sumCents: Long,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val hasBalance = sumCents != 0L
+  val containerColor =
+    when {
+      !hasBalance -> MaterialTheme.colorScheme.surfaceContainerLow
+      category.isLiability -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f)
+      else -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.78f)
+    }
+  val contentColor =
+    when {
+      !hasBalance -> MaterialTheme.colorScheme.onSurface
+      category.isLiability -> MaterialTheme.colorScheme.onTertiaryContainer
+      else -> MaterialTheme.colorScheme.onSecondaryContainer
+    }
+  val iconTint =
+    when {
+      !hasBalance -> MaterialTheme.colorScheme.onSurfaceVariant
+      else -> contentColor
+    }
+
+  Surface(
+    shape = RoundedCornerShape(22.dp),
+    color = containerColor,
+    tonalElevation = if (hasBalance) 1.dp else 0.dp,
+    modifier =
+      modifier
+        .clickable(onClick = onClick)
+        .testTag("account_type_card_${category.name}"),
+  ) {
+    Column(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
         Surface(
-          shape = CircleShape,
+          shape = RoundedCornerShape(10.dp),
           color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
-          modifier = Modifier.clickable(onClick = onSyncClick),
+          modifier = Modifier.size(30.dp),
         ) {
-          Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-          ) {
+          Box(contentAlignment = Alignment.Center) {
             Icon(
-              imageVector = Icons.Rounded.Lock,
+              imageVector = category.icon(),
               contentDescription = null,
-              tint = MaterialTheme.colorScheme.onSurface,
-              modifier = Modifier.size(12.dp),
-            )
-            Text(
-              text =
-                when {
-                  liveConnectionCount > 0 -> "$liveConnectionCount live"
-                  hasSyncLinked -> "YAML synced"
-                  else -> "Encrypted"
-                },
-              style = MaterialTheme.typography.labelSmall,
-              color = MaterialTheme.colorScheme.onSurface,
+              tint = iconTint,
+              modifier = Modifier.size(18.dp),
             )
           }
         }
+        Text(
+          text = category.displayName,
+          style = MaterialTheme.typography.labelLarge,
+          color = contentColor.copy(alpha = if (hasBalance) 0.88f else 0.72f),
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
       }
-      Spacer(modifier = Modifier.height(8.dp))
+
       Text(
-        text = formatCurrencyCents(netBalanceCents),
-        style = MaterialTheme.typography.displayMedium,
-        color = MaterialTheme.colorScheme.onPrimaryContainer,
-        modifier = Modifier.testTag("total_balance_amount"),
+        text = formatCurrencyCents(sumCents),
+        style = MaterialTheme.typography.titleLarge,
+        fontWeight = FontWeight.Bold,
+        color = contentColor,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.testTag("account_type_sum_${category.name}"),
       )
     }
+  }
+}
+
+private fun AccountCategory.icon(): ImageVector {
+  return when (this) {
+    AccountCategory.CHECKING -> Icons.Rounded.AccountBalance
+    AccountCategory.SAVINGS -> Icons.Rounded.Savings
+    AccountCategory.CREDIT_CARDS -> Icons.Rounded.CreditCard
+    AccountCategory.LOANS_MORTGAGE -> Icons.Rounded.HomeWork
+    AccountCategory.RETIREMENT -> Icons.Rounded.TrendingUp
   }
 }
 

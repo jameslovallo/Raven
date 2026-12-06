@@ -13,6 +13,8 @@ import com.example.data.model.LinkedConnection
 import com.example.data.model.SyncMetadata
 import com.example.data.model.SyncProvider
 import com.example.data.model.computeNetBalanceCents
+import com.example.data.model.computeTotalAssetsCents
+import com.example.data.model.computeTotalDebtsCents
 import com.example.data.model.groupAccountsByCategory
 import com.example.data.repository.RavenRepository
 import com.example.data.sync.GoogleDriveAppDataSyncManager
@@ -37,6 +39,8 @@ data class RavenUiState(
   val accounts: List<AccountItem> = emptyList(),
   val connections: List<LinkedConnection> = emptyList(),
   val categoryGroups: List<CategoryGroup> = emptyList(),
+  val totalAssetsCents: Long = 0L,
+  val totalDebtsCents: Long = 0L,
   val netBalanceCents: Long = 0L,
   val syncMetadata: SyncMetadata = SyncMetadata(),
   val isSyncing: Boolean = false,
@@ -100,6 +104,8 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
           accounts = accounts,
           connections = connections,
           categoryGroups = groupAccountsByCategory(accounts),
+          totalAssetsCents = computeTotalAssetsCents(accounts),
+          totalDebtsCents = computeTotalDebtsCents(accounts),
           netBalanceCents = computeNetBalanceCents(accounts),
           syncMetadata = syncMeta,
           isSyncing = syncing,
