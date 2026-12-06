@@ -394,19 +394,24 @@ private fun SummaryTypeCard(
       modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
       verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-      Icon(
-        imageVector = section.icon(),
-        contentDescription = null,
-        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.size(24.dp),
-      )
-      Text(
-        text = section.shortDisplayName,
-        style = MaterialTheme.typography.titleMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-      )
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Icon(
+          imageVector = section.icon(),
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.size(24.dp),
+        )
+        Text(
+          text = section.shortDisplayName,
+          style = MaterialTheme.typography.titleMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
       Text(
         text = formatCurrencyCents(sumCents),
         style = MaterialTheme.typography.headlineSmall,
@@ -470,7 +475,7 @@ private fun CategoryGroupSection(
   ) {
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
       Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
@@ -484,7 +489,7 @@ private fun CategoryGroupSection(
         Text(
           text = formatCurrencyCents(group.categorySumCents),
           style = MaterialTheme.typography.titleMedium,
-          color = MaterialTheme.colorScheme.onSurface,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
           modifier = Modifier.testTag("category_sum_${group.category.name}"),
         )
       }
