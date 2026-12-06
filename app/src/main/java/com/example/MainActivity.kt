@@ -92,6 +92,7 @@ class MainActivity : ComponentActivity() {
 
         DashboardScreen(
           uiState = uiState,
+          onSelectCategory = viewModel::selectCategory,
           onLaunchPlaidLink = viewModel::launchPlaidLink,
           onConnectSimpleFin = viewModel::connectSimpleFin,
           onRefreshLiveBalances = viewModel::refreshLiveBalances,
