@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
@@ -40,7 +41,6 @@ import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.HomeWork
 import androidx.compose.material.icons.rounded.Savings
-import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -88,6 +88,7 @@ import com.example.R
 import com.example.data.model.AccountCategory
 import com.example.data.model.AccountItem
 import com.example.data.model.CategoryGroup
+import com.example.data.model.DashboardSection
 import com.example.data.model.formatCurrencyCents
 import com.example.data.sync.PlaidProductFocus
 import com.example.ui.PendingDriveAction
@@ -101,24 +102,23 @@ import kotlinx.coroutines.launch
 
 private val SummaryRowTop =
   listOf(
-    AccountCategory.CHECKING,
-    AccountCategory.SAVINGS,
-    AccountCategory.RETIREMENT,
+    DashboardSection.BANKING,
+    DashboardSection.RETIREMENT,
   )
 
 private val SummaryRowBottom =
   listOf(
-    AccountCategory.CREDIT_CARDS,
-    AccountCategory.LOANS_MORTGAGE,
+    DashboardSection.CREDIT_CARDS,
+    DashboardSection.LOANS_MORTGAGE,
   )
 
-private val PagerCategories = SummaryRowTop + SummaryRowBottom
+private val PagerSections = SummaryRowTop + SummaryRowBottom
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(
   uiState: RavenUiState,
-  onSelectCategory: (AccountCategory) -> Unit,
+  onSelectSection: (DashboardSection) -> Unit,
   onLaunchPlaidLink: (PlaidProductFocus) -> Unit,
   onConnectSimpleFin: (String) -> Unit,
   onRefreshLiveBalances: () -> Unit,
@@ -146,24 +146,24 @@ fun DashboardScreen(
 ) {
   val snackbarHostState = remember { SnackbarHostState() }
   val coroutineScope = rememberCoroutineScope()
-  val selectedGlobalIndex = PagerCategories.indexOf(uiState.selectedCategory).coerceAtLeast(0)
+  val selectedGlobalIndex = PagerSections.indexOf(uiState.selectedSection).coerceAtLeast(0)
   val pagerState =
-    rememberPagerState(initialPage = selectedGlobalIndex, pageCount = { PagerCategories.size })
+    rememberPagerState(initialPage = selectedGlobalIndex, pageCount = { PagerSections.size })
 
   var showAddSheet by remember { mutableStateOf(false) }
   var showSyncSheet by remember { mutableStateOf(false) }
   var editingAccount by remember { mutableStateOf<AccountItem?>(null) }
 
-  val currentSelectedCategory by rememberUpdatedState(uiState.selectedCategory)
+  val currentSelectedSection by rememberUpdatedState(uiState.selectedSection)
 
   // Sync user horizontal swipe back into global display state
   LaunchedEffect(pagerState) {
     snapshotFlow { pagerState.settledPage }
       .distinctUntilChanged()
       .collect { settled ->
-        val settledCategory = PagerCategories[settled]
-        if (currentSelectedCategory != settledCategory) {
-          onSelectCategory(settledCategory)
+        val settledSection = PagerSections[settled]
+        if (currentSelectedSection != settledSection) {
+          onSelectSection(settledSection)
         }
       }
   }
@@ -184,7 +184,7 @@ fun DashboardScreen(
   }
 
   val selectAndScroll: (Int) -> Unit = { index ->
-    onSelectCategory(PagerCategories[index])
+    onSelectSection(PagerSections[index])
     coroutineScope.launch { pagerState.animateScrollToPage(index) }
   }
 
@@ -240,7 +240,7 @@ fun DashboardScreen(
       CapsulePagerBottomNav(
         selectedIndex = selectedGlobalIndex,
         pagerState = pagerState,
-        onSelectCategory = selectAndScroll,
+        onSelectSection = selectAndScroll,
         onAddClick = { showAddSheet = true },
       )
     },
@@ -257,7 +257,7 @@ fun DashboardScreen(
       ) {
         AccountTypeSummaryGrid(
           groupByCategory = groupByCategory,
-          onSelectCategory = selectAndScroll,
+          onSelectSection = selectAndScroll,
           modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
         )
 
@@ -267,11 +267,10 @@ fun DashboardScreen(
           state = pagerState,
           modifier = Modifier.fillMaxWidth().weight(1f).testTag("category_pager"),
         ) { pageIndex ->
-          val category = PagerCategories[pageIndex]
-          val group = groupByCategory[category]
+          val section = PagerSections[pageIndex]
           CategoryPagerPage(
-            category = category,
-            group = group,
+            section = section,
+            groupByCategory = groupByCategory,
             hasAnyAccounts = uiState.accounts.isNotEmpty(),
             isLoading = uiState.isLoading,
             onAccountClick = { account -> editingAccount = account },
@@ -331,25 +330,24 @@ fun DashboardScreen(
 @Composable
 private fun AccountTypeSummaryGrid(
   groupByCategory: Map<AccountCategory, CategoryGroup>,
-  onSelectCategory: (Int) -> Unit,
+  onSelectSection: (Int) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   Column(
     modifier = modifier.fillMaxWidth().testTag("account_type_grid"),
     verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
-    // Row 1: Checking, Savings, Retirement
+    // Row 1: Banking, Retirement
     Row(
       modifier = Modifier.fillMaxWidth(),
       horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      SummaryRowTop.forEach { category ->
-        val pageIndex = PagerCategories.indexOf(category)
-        val sumCents = groupByCategory[category]?.categorySumCents ?: 0L
+      SummaryRowTop.forEach { section ->
+        val pageIndex = PagerSections.indexOf(section)
         SummaryTypeCard(
-          category = category,
-          sumCents = sumCents,
-          onClick = { onSelectCategory(pageIndex) },
+          section = section,
+          sumCents = section.totalCents(groupByCategory),
+          onClick = { onSelectSection(pageIndex) },
           modifier = Modifier.weight(1f),
         )
       }
@@ -360,13 +358,12 @@ private fun AccountTypeSummaryGrid(
       modifier = Modifier.fillMaxWidth(),
       horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      SummaryRowBottom.forEach { category ->
-        val pageIndex = PagerCategories.indexOf(category)
-        val sumCents = groupByCategory[category]?.categorySumCents ?: 0L
+      SummaryRowBottom.forEach { section ->
+        val pageIndex = PagerSections.indexOf(section)
         SummaryTypeCard(
-          category = category,
-          sumCents = sumCents,
-          onClick = { onSelectCategory(pageIndex) },
+          section = section,
+          sumCents = section.totalCents(groupByCategory),
+          onClick = { onSelectSection(pageIndex) },
           modifier = Modifier.weight(1f),
         )
       }
@@ -376,7 +373,7 @@ private fun AccountTypeSummaryGrid(
 
 @Composable
 private fun SummaryTypeCard(
-  category: AccountCategory,
+  section: DashboardSection,
   sumCents: Long,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
@@ -391,34 +388,33 @@ private fun SummaryTypeCard(
       modifier
         .clip(shape)
         .clickable(onClick = onClick)
-        .testTag("account_type_card_${category.name}"),
+        .testTag("account_type_card_${section.name}"),
   ) {
     Column(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
-      verticalArrangement = Arrangement.spacedBy(4.dp),
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
+      verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
       Icon(
-        imageVector = category.icon(),
+        imageVector = section.icon(),
         contentDescription = null,
         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.size(18.dp),
+        modifier = Modifier.size(24.dp),
       )
-      Spacer(modifier = Modifier.height(2.dp))
       Text(
-        text = category.shortDisplayName(),
-        style = MaterialTheme.typography.labelMedium,
+        text = section.shortDisplayName,
+        style = MaterialTheme.typography.titleMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )
       Text(
         text = formatCurrencyCents(sumCents),
-        style = MaterialTheme.typography.titleMedium,
+        style = MaterialTheme.typography.headlineSmall,
         fontWeight = FontWeight.Bold,
         color = MaterialTheme.colorScheme.onSurface,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.testTag("account_type_sum_${category.name}"),
+        modifier = Modifier.testTag("account_type_sum_${section.name}"),
       )
     }
   }
@@ -426,27 +422,30 @@ private fun SummaryTypeCard(
 
 @Composable
 private fun CategoryPagerPage(
-  category: AccountCategory,
-  group: CategoryGroup?,
+  section: DashboardSection,
+  groupByCategory: Map<AccountCategory, CategoryGroup>,
   hasAnyAccounts: Boolean,
   isLoading: Boolean,
   onAccountClick: (AccountItem) -> Unit,
   onAddClick: () -> Unit,
   onImportClick: () -> Unit,
 ) {
+  val populatedGroups =
+    section.categories.mapNotNull { groupByCategory[it] }.filter { it.accounts.isNotEmpty() }
+
   LazyColumn(
-    modifier = Modifier.fillMaxSize().testTag("pager_page_${category.name}"),
+    modifier = Modifier.fillMaxSize().testTag("pager_page_${section.name}"),
     contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 16.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    if (group != null && group.accounts.isNotEmpty()) {
-      item(key = "section_${category.name}") {
+    if (populatedGroups.isNotEmpty()) {
+      items(populatedGroups, key = { "section_${it.category.name}" }) { group ->
         CategoryGroupSection(group = group, onAccountClick = onAccountClick)
       }
     } else if (!isLoading) {
-      item(key = "empty_${category.name}") {
+      item(key = "empty_${section.name}") {
         CategoryEmptyCard(
-          category = category,
+          section = section,
           showImportAction = !hasAnyAccounts,
           onAddClick = onAddClick,
           onImportClick = onImportClick,
@@ -477,8 +476,9 @@ private fun CategoryGroupSection(
       ) {
         Text(
           text = group.category.displayName,
-          style = MaterialTheme.typography.titleSmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          style = MaterialTheme.typography.titleLarge,
+          fontWeight = FontWeight.Bold,
+          color = MaterialTheme.colorScheme.onSurface,
           modifier = Modifier.testTag("category_header_${group.category.name}"),
         )
         Text(
@@ -552,7 +552,7 @@ private fun CategoryGroupSection(
 
 @Composable
 private fun CategoryEmptyCard(
-  category: AccountCategory,
+  section: DashboardSection,
   showImportAction: Boolean,
   onAddClick: () -> Unit,
   onImportClick: () -> Unit,
@@ -573,7 +573,7 @@ private fun CategoryEmptyCard(
       ) {
         Box(contentAlignment = Alignment.Center) {
           Icon(
-            imageVector = category.icon(),
+            imageVector = section.icon(),
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.size(26.dp),
@@ -582,7 +582,7 @@ private fun CategoryEmptyCard(
       }
       Spacer(modifier = Modifier.height(14.dp))
       Text(
-        text = "No ${category.displayName.lowercase()} accounts",
+        text = "No accounts in ${section.displayName}",
         style = MaterialTheme.typography.titleMedium,
         textAlign = TextAlign.Center,
       )
@@ -622,7 +622,7 @@ private fun CategoryEmptyCard(
 private fun CapsulePagerBottomNav(
   selectedIndex: Int,
   pagerState: PagerState,
-  onSelectCategory: (Int) -> Unit,
+  onSelectSection: (Int) -> Unit,
   onAddClick: () -> Unit,
 ) {
   Box(
@@ -645,7 +645,7 @@ private fun CapsulePagerBottomNav(
         modifier = Modifier.weight(1f).testTag("bottom_capsule_nav"),
       ) {
         BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(4.dp)) {
-          val tabCount = PagerCategories.size
+          val tabCount = PagerSections.size
           val slotWidth = maxWidth / tabCount
           val slotWidthPx = with(LocalDensity.current) { slotWidth.toPx() }
 
@@ -673,17 +673,17 @@ private fun CapsulePagerBottomNav(
             divider = {},
             modifier = Modifier.fillMaxWidth(),
           ) {
-            PagerCategories.forEachIndexed { index, category ->
+            PagerSections.forEachIndexed { index, section ->
               Tab(
                 selected = selectedIndex == index,
-                onClick = { onSelectCategory(index) },
+                onClick = { onSelectSection(index) },
                 modifier =
                   Modifier.height(48.dp)
                     .clip(CircleShape)
-                    .testTag("nav_category_${category.name}"),
+                    .testTag("nav_category_${section.name}"),
               ) {
                 PagerTabIcon(
-                  category = category,
+                  section = section,
                   index = index,
                   pagerState = pagerState,
                 )
@@ -713,13 +713,13 @@ private fun CapsulePagerBottomNav(
 
 @Composable
 private fun PagerTabIcon(
-  category: AccountCategory,
+  section: DashboardSection,
   index: Int,
   pagerState: PagerState,
 ) {
   val fractionalPage =
     (pagerState.currentPage + pagerState.currentPageOffsetFraction)
-      .coerceIn(0f, (PagerCategories.size - 1).toFloat())
+      .coerceIn(0f, (PagerSections.size - 1).toFloat())
   val distance = abs(fractionalPage - index).coerceIn(0f, 1f)
   val tint =
     lerp(
@@ -729,29 +729,18 @@ private fun PagerTabIcon(
     )
 
   Icon(
-    imageVector = category.icon(),
-    contentDescription = category.displayName,
+    imageVector = section.icon(),
+    contentDescription = section.displayName,
     tint = tint,
     modifier = Modifier.size(20.dp),
   )
 }
 
-private fun AccountCategory.shortDisplayName(): String {
+private fun DashboardSection.icon(): ImageVector {
   return when (this) {
-    AccountCategory.CHECKING -> "Checking"
-    AccountCategory.SAVINGS -> "Savings"
-    AccountCategory.CREDIT_CARDS -> "Credit Cards"
-    AccountCategory.LOANS_MORTGAGE -> "Loans"
-    AccountCategory.RETIREMENT -> "Retirement"
-  }
-}
-
-private fun AccountCategory.icon(): ImageVector {
-  return when (this) {
-    AccountCategory.CHECKING -> Icons.Rounded.AccountBalance
-    AccountCategory.SAVINGS -> Icons.Rounded.Savings
-    AccountCategory.CREDIT_CARDS -> Icons.Rounded.CreditCard
-    AccountCategory.LOANS_MORTGAGE -> Icons.Rounded.HomeWork
-    AccountCategory.RETIREMENT -> Icons.Rounded.TrendingUp
+    DashboardSection.BANKING -> Icons.Rounded.AccountBalance
+    DashboardSection.RETIREMENT -> Icons.Rounded.Savings
+    DashboardSection.CREDIT_CARDS -> Icons.Rounded.CreditCard
+    DashboardSection.LOANS_MORTGAGE -> Icons.Rounded.HomeWork
   }
 }

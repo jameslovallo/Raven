@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.model.AccountCategory
 import com.example.data.model.AccountItem
 import com.example.data.model.CategoryGroup
+import com.example.data.model.DashboardSection
 import com.example.data.model.InstitutionCatalog
 import com.example.data.model.LinkedConnection
 import com.example.data.model.SyncMetadata
@@ -39,7 +40,7 @@ data class RavenUiState(
   val accounts: List<AccountItem> = emptyList(),
   val connections: List<LinkedConnection> = emptyList(),
   val categoryGroups: List<CategoryGroup> = emptyList(),
-  val selectedCategory: AccountCategory = AccountCategory.CHECKING,
+  val selectedSection: DashboardSection = DashboardSection.BANKING,
   val totalAssetsCents: Long = 0L,
   val totalDebtsCents: Long = 0L,
   val netBalanceCents: Long = 0L,
@@ -68,7 +69,7 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
   private val resolutionFlow = MutableStateFlow<AuthorizationResult?>(null)
   private val plaidLinkTokenFlow = MutableStateFlow<String?>(null)
   private val passphraseHintFlow = MutableStateFlow("")
-  private val selectedCategoryFlow = MutableStateFlow(AccountCategory.CHECKING)
+  private val selectedSectionFlow = MutableStateFlow(DashboardSection.BANKING)
 
   private var pendingDriveAction: PendingDriveAction = PendingDriveAction.CONNECT_ONLY
   private var pendingDrivePassphrase: String = ""
@@ -86,7 +87,7 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
         resolutionFlow,
         plaidLinkTokenFlow,
         passphraseHintFlow,
-        selectedCategoryFlow,
+        selectedSectionFlow,
       ) { values ->
         val loading = values[0] as Boolean
         @Suppress("UNCHECKED_CAST")
@@ -101,14 +102,14 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
         val resolution = values[8] as AuthorizationResult?
         val plaidToken = values[9] as String?
         val passphrase = values[10] as String
-        val selectedCategory = values[11] as AccountCategory
+        val selectedSection = values[11] as DashboardSection
 
         RavenUiState(
           isLoading = loading,
           accounts = accounts,
           connections = connections,
           categoryGroups = groupAccountsByCategory(accounts),
-          selectedCategory = selectedCategory,
+          selectedSection = selectedSection,
           totalAssetsCents = computeTotalAssetsCents(accounts),
           totalDebtsCents = computeTotalDebtsCents(accounts),
           netBalanceCents = computeNetBalanceCents(accounts),
@@ -140,8 +141,8 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
-  fun selectCategory(category: AccountCategory) {
-    selectedCategoryFlow.value = category
+  fun selectSection(section: DashboardSection) {
+    selectedSectionFlow.value = section
   }
 
   fun clearMessages() {
