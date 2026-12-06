@@ -8,7 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -134,7 +134,7 @@ fun InstitutionLogo(
     modifier =
       modifier
         .size(size)
-        .clip(RoundedCornerShape(14.dp))
+        .clip(CircleShape)
         .background(if (plaidBitmap != null || remoteLoaded) Color.White else bgColor)
         .semantics { contentDescription = accessibilityLabel },
     contentAlignment = Alignment.Center,
