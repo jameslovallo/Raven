@@ -5,6 +5,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import com.example.data.model.AccountItem
+import com.example.data.model.LinkedConnection
 import java.io.File
 import java.nio.charset.StandardCharsets
 import java.security.KeyStore
@@ -14,38 +15,38 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * Hardware-backed Android Keystore vault storing Raven's local account ledger as encrypted YAML
- * inside the app's private files directory.
+ * Hardware-backed Android Keystore vault storing Raven's local account ledger and encrypted live
+ * connection credentials inside the app's private files directory.
  */
 class LocalVaultStorage(private val context: Context) {
 
   private val vaultFile: File
     get() = File(context.filesDir, VAULT_FILE_NAME)
 
-  fun loadAccounts(): List<AccountItem> {
-    if (!vaultFile.exists()) return emptyList()
+  fun loadPayload(): RavenConfigPayload {
+    if (!vaultFile.exists()) return RavenConfigPayload(emptyList(), emptyList())
     val payload = vaultFile.readText(StandardCharsets.UTF_8).trim()
-    if (payload.isEmpty()) return emptyList()
+    if (payload.isEmpty()) return RavenConfigPayload(emptyList(), emptyList())
 
     val yamlText =
       if (payload.startsWith(KEYSTORE_PREFIX)) {
         val parts = payload.removePrefix(KEYSTORE_PREFIX).split(":", limit = 2)
-        if (parts.size != 2) return emptyList()
+        if (parts.size != 2) return RavenConfigPayload(emptyList(), emptyList())
         val iv = Base64.decode(parts[0], Base64.NO_WRAP)
         val ciphertext = Base64.decode(parts[1], Base64.NO_WRAP)
-        val key = getOrCreateKeystoreKey() ?: return emptyList()
+        val key = getOrCreateKeystoreKey() ?: return RavenConfigPayload(emptyList(), emptyList())
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
         String(cipher.doFinal(ciphertext), StandardCharsets.UTF_8)
       } else {
-        // Fallback when KeyStore is unavailable in host JVM unit tests
         payload
       }
-    return runCatching { YamlCryptoEngine.decodeAccountsYaml(yamlText) }.getOrDefault(emptyList())
+    return runCatching { YamlCryptoEngine.decodeConfigYaml(yamlText) }
+      .getOrDefault(RavenConfigPayload(emptyList(), emptyList()))
   }
 
-  fun saveAccounts(accounts: List<AccountItem>) {
-    val yamlText = YamlCryptoEngine.encodeAccountsYaml(accounts)
+  fun savePayload(accounts: List<AccountItem>, connections: List<LinkedConnection>) {
+    val yamlText = YamlCryptoEngine.encodeConfigYaml(accounts, connections)
     val key = getOrCreateKeystoreKey()
     val toWrite =
       if (key != null) {

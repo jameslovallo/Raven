@@ -3,6 +3,8 @@ package com.example.data.crypto
 import android.util.Base64
 import com.example.data.model.AccountCategory
 import com.example.data.model.AccountItem
+import com.example.data.model.LinkedConnection
+import com.example.data.model.SyncProvider
 import java.nio.charset.StandardCharsets
 import java.security.SecureRandom
 import javax.crypto.Cipher
@@ -14,6 +16,11 @@ import org.yaml.snakeyaml.DumperOptions
 import org.yaml.snakeyaml.LoaderOptions
 import org.yaml.snakeyaml.Yaml
 import org.yaml.snakeyaml.constructor.SafeConstructor
+
+data class RavenConfigPayload(
+  val accounts: List<AccountItem>,
+  val connections: List<LinkedConnection> = emptyList(),
+)
 
 object YamlCryptoEngine {
   private const val OUTER_FORMAT = "raven-encrypted-yaml-v1"
@@ -28,7 +35,10 @@ object YamlCryptoEngine {
 
   private val secureRandom = SecureRandom()
 
-  fun encodeAccountsYaml(accounts: List<AccountItem>): String {
+  fun encodeConfigYaml(
+    accounts: List<AccountItem>,
+    connections: List<LinkedConnection> = emptyList(),
+  ): String {
     val accountMaps =
       accounts.map { account ->
         linkedMapOf<String, Any>(
@@ -40,6 +50,20 @@ object YamlCryptoEngine {
           "balanceCents" to account.balanceCents,
           "currency" to account.currency,
           "updatedAtEpochMs" to account.updatedAtEpochMs,
+          "provider" to account.provider.name,
+          "connectionId" to (account.connectionId ?: ""),
+          "externalAccountId" to (account.externalAccountId ?: ""),
+        )
+      }
+    val connectionMaps =
+      connections.map { conn ->
+        linkedMapOf<String, Any>(
+          "id" to conn.id,
+          "provider" to conn.provider.name,
+          "institutionId" to conn.institutionId,
+          "institutionName" to conn.institutionName,
+          "credential" to conn.credential,
+          "lastSyncedEpochMs" to conn.lastSyncedEpochMs,
         )
       }
     val root =
@@ -47,6 +71,7 @@ object YamlCryptoEngine {
         "schema" to INNER_SCHEMA,
         "updatedAtEpochMs" to System.currentTimeMillis(),
         "accounts" to accountMaps,
+        "connections" to connectionMaps,
       )
     val options =
       DumperOptions().apply {
@@ -58,42 +83,83 @@ object YamlCryptoEngine {
   }
 
   @Suppress("UNCHECKED_CAST")
-  fun decodeAccountsYaml(yamlText: String): List<AccountItem> {
+  fun decodeConfigYaml(yamlText: String): RavenConfigPayload {
     val loader = Yaml(SafeConstructor(LoaderOptions()))
-    val parsed = loader.load<Any?>(yamlText) as? Map<String, Any?>
-      ?: throw IllegalArgumentException("Invalid YAML structure")
+    val parsed =
+      loader.load<Any?>(yamlText) as? Map<String, Any?>
+        ?: throw IllegalArgumentException("Invalid YAML structure")
     val schema = parsed["schema"] as? String
     if (schema != INNER_SCHEMA) {
       throw IllegalArgumentException("Unsupported Raven YAML schema: $schema")
     }
     val rawAccounts = parsed["accounts"] as? List<Map<String, Any?>> ?: emptyList()
-    return rawAccounts.mapNotNull { entry ->
-      val id = entry["id"]?.toString()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-      val institutionId = entry["institutionId"]?.toString() ?: "custom"
-      val institutionName = entry["institutionName"]?.toString() ?: "Institution"
-      val accountLabel = entry["accountLabel"]?.toString().orEmpty()
-      val categoryName = entry["category"]?.toString() ?: AccountCategory.CHECKING.name
-      val category =
-        runCatching { AccountCategory.valueOf(categoryName) }.getOrDefault(AccountCategory.CHECKING)
-      val balanceCents = (entry["balanceCents"] as? Number)?.toLong() ?: 0L
-      val currency = entry["currency"]?.toString() ?: "USD"
-      val updatedAt = (entry["updatedAtEpochMs"] as? Number)?.toLong() ?: System.currentTimeMillis()
-      AccountItem(
-        id = id,
-        institutionId = institutionId,
-        institutionName = institutionName,
-        accountLabel = accountLabel,
-        category = category,
-        balanceCents = balanceCents,
-        currency = currency,
-        updatedAtEpochMs = updatedAt,
-      )
-    }
+    val accounts =
+      rawAccounts.mapNotNull { entry ->
+        val id = entry["id"]?.toString()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        val institutionId = entry["institutionId"]?.toString() ?: "custom"
+        val institutionName = entry["institutionName"]?.toString() ?: "Institution"
+        val accountLabel = entry["accountLabel"]?.toString().orEmpty()
+        val categoryName = entry["category"]?.toString() ?: AccountCategory.CHECKING.name
+        val category =
+          runCatching { AccountCategory.valueOf(categoryName) }
+            .getOrDefault(AccountCategory.CHECKING)
+        val balanceCents = (entry["balanceCents"] as? Number)?.toLong() ?: 0L
+        val currency = entry["currency"]?.toString() ?: "USD"
+        val updatedAt =
+          (entry["updatedAtEpochMs"] as? Number)?.toLong() ?: System.currentTimeMillis()
+        val providerName = entry["provider"]?.toString() ?: SyncProvider.MANUAL.name
+        val provider =
+          runCatching { SyncProvider.valueOf(providerName) }.getOrDefault(SyncProvider.MANUAL)
+        val connectionId = entry["connectionId"]?.toString()?.takeIf { it.isNotBlank() }
+        val externalAccountId = entry["externalAccountId"]?.toString()?.takeIf { it.isNotBlank() }
+        AccountItem(
+          id = id,
+          institutionId = institutionId,
+          institutionName = institutionName,
+          accountLabel = accountLabel,
+          category = category,
+          balanceCents = balanceCents,
+          currency = currency,
+          updatedAtEpochMs = updatedAt,
+          provider = provider,
+          connectionId = connectionId,
+          externalAccountId = externalAccountId,
+        )
+      }
+
+    val rawConnections = parsed["connections"] as? List<Map<String, Any?>> ?: emptyList()
+    val connections =
+      rawConnections.mapNotNull { entry ->
+        val id = entry["id"]?.toString()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        val providerName = entry["provider"]?.toString() ?: return@mapNotNull null
+        val provider = runCatching { SyncProvider.valueOf(providerName) }.getOrNull()
+          ?: return@mapNotNull null
+        val credential = entry["credential"]?.toString()?.takeIf { it.isNotBlank() }
+          ?: return@mapNotNull null
+        val institutionId = entry["institutionId"]?.toString() ?: "custom"
+        val institutionName = entry["institutionName"]?.toString() ?: "Institution"
+        val lastSynced =
+          (entry["lastSyncedEpochMs"] as? Number)?.toLong() ?: System.currentTimeMillis()
+        LinkedConnection(
+          id = id,
+          provider = provider,
+          institutionId = institutionId,
+          institutionName = institutionName,
+          credential = credential,
+          lastSyncedEpochMs = lastSynced,
+        )
+      }
+
+    return RavenConfigPayload(accounts = accounts, connections = connections)
   }
 
-  fun encryptYamlConfig(accounts: List<AccountItem>, passphrase: CharArray): String {
+  fun encryptYamlConfig(
+    accounts: List<AccountItem>,
+    passphrase: CharArray,
+    connections: List<LinkedConnection> = emptyList(),
+  ): String {
     require(passphrase.isNotEmpty()) { "Sync passphrase cannot be empty" }
-    val plaintext = encodeAccountsYaml(accounts).toByteArray(StandardCharsets.UTF_8)
+    val plaintext = encodeConfigYaml(accounts, connections).toByteArray(StandardCharsets.UTF_8)
     val salt = ByteArray(SALT_BYTES).also { secureRandom.nextBytes(it) }
     val iv = ByteArray(IV_BYTES).also { secureRandom.nextBytes(it) }
     val key = deriveKey(passphrase, salt, DEFAULT_ITERATIONS)
@@ -122,11 +188,12 @@ object YamlCryptoEngine {
   }
 
   @Suppress("UNCHECKED_CAST")
-  fun decryptYamlConfig(encryptedYaml: String, passphrase: CharArray): List<AccountItem> {
+  fun decryptYamlConfig(encryptedYaml: String, passphrase: CharArray): RavenConfigPayload {
     require(passphrase.isNotEmpty()) { "Sync passphrase cannot be empty" }
     val loader = Yaml(SafeConstructor(LoaderOptions()))
-    val envelope = loader.load<Any?>(encryptedYaml) as? Map<String, Any?>
-      ?: throw IllegalArgumentException("Invalid encrypted YAML file")
+    val envelope =
+      loader.load<Any?>(encryptedYaml) as? Map<String, Any?>
+        ?: throw IllegalArgumentException("Invalid encrypted YAML file")
 
     val format = envelope["format"]?.toString()
     if (format != OUTER_FORMAT) {
@@ -146,7 +213,7 @@ object YamlCryptoEngine {
     val cipher = Cipher.getInstance("AES/GCM/NoPadding")
     cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
     val plaintext = cipher.doFinal(ciphertext)
-    return decodeAccountsYaml(String(plaintext, StandardCharsets.UTF_8))
+    return decodeConfigYaml(String(plaintext, StandardCharsets.UTF_8))
   }
 
   private fun deriveKey(passphrase: CharArray, salt: ByteArray, iterations: Int): SecretKeySpec {

@@ -264,11 +264,58 @@ fun InstitutionLogo(
           )
         }
       }
+      "msufcu" -> {
+        Text(
+          text = "MSU",
+          color = fgColor,
+          fontSize = 12.sp,
+          fontWeight = FontWeight.ExtraBold,
+          letterSpacing = 0.2.sp,
+        )
+      }
+      "lake_trust" -> {
+        Canvas(modifier = Modifier.fillMaxSize(0.58f)) {
+          val w = this.size.width
+          val h = this.size.height
+          val wave =
+            Path().apply {
+              moveTo(w * 0.1f, h * 0.6f)
+              cubicTo(w * 0.35f, h * 0.3f, w * 0.65f, h * 0.85f, w * 0.9f, h * 0.48f)
+            }
+          drawPath(wave, color = fgColor, style = Stroke(width = w * 0.14f, cap = StrokeCap.Round))
+        }
+      }
+      "aaa_us_bank" -> {
+        Canvas(modifier = Modifier.fillMaxSize(0.65f)) {
+          val w = this.size.width
+          val h = this.size.height
+          drawOval(
+            color = fgColor,
+            topLeft = Offset(w * 0.06f, h * 0.24f),
+            size = Size(w * 0.88f, h * 0.52f),
+            style = Stroke(width = w * 0.1f),
+          )
+        }
+      }
+      "onity_mortgage" -> {
+        Canvas(modifier = Modifier.fillMaxSize(0.56f)) {
+          val w = this.size.width
+          val h = this.size.height
+          val roof =
+            Path().apply {
+              moveTo(w * 0.1f, h * 0.52f)
+              lineTo(w * 0.5f, h * 0.18f)
+              lineTo(w * 0.9f, h * 0.52f)
+            }
+          drawPath(roof, color = fgColor, style = Stroke(width = w * 0.14f, cap = StrokeCap.Round))
+          drawCircle(color = Color.White, radius = w * 0.12f, center = Offset(w * 0.5f, h * 0.68f))
+        }
+      }
       else -> {
         Text(
           text = shortCode,
           color = fgColor,
-          fontSize = 14.sp,
+          fontSize = if (shortCode.length >= 3) 12.sp else 14.sp,
           fontWeight = FontWeight.Bold,
           letterSpacing = (-0.5).sp,
         )

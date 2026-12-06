@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -45,6 +46,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,6 +68,7 @@ import com.example.data.model.AccountCategory
 import com.example.data.model.AccountItem
 import com.example.data.model.CategoryGroup
 import com.example.data.model.formatCurrencyCents
+import com.example.data.sync.PlaidProductFocus
 import com.example.ui.PendingDriveAction
 import com.example.ui.RavenUiState
 import com.example.ui.components.InstitutionLogo
@@ -75,7 +78,10 @@ import com.example.ui.components.RavenEmblem
 @Composable
 fun DashboardScreen(
   uiState: RavenUiState,
-  onAddAccount: (
+  onLaunchPlaidLink: (PlaidProductFocus) -> Unit,
+  onConnectSimpleFin: (String) -> Unit,
+  onRefreshLiveBalances: () -> Unit,
+  onAddManualAccount: (
     institutionId: String,
     institutionName: String,
     accountLabel: String,
@@ -135,6 +141,23 @@ fun DashboardScreen(
           )
         },
         actions = {
+          if (uiState.connections.isNotEmpty()) {
+            FilledTonalIconButton(
+              onClick = onRefreshLiveBalances,
+              enabled = !uiState.isRefreshingBalances,
+              colors =
+                IconButtonDefaults.filledTonalIconButtonColors(
+                  containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                ),
+              modifier = Modifier.testTag("refresh_balances_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.Refresh,
+                contentDescription = "Refresh live balances",
+              )
+            }
+            Spacer(modifier = Modifier.width(6.dp))
+          }
           FilledTonalIconButton(
             onClick = { showSyncSheet = true },
             colors =
@@ -166,7 +189,9 @@ fun DashboardScreen(
       }
     },
   ) { innerPadding ->
-    Box(
+    PullToRefreshBox(
+      isRefreshing = uiState.isRefreshingBalances,
+      onRefresh = onRefreshLiveBalances,
       modifier = Modifier.fillMaxSize().padding(innerPadding),
       contentAlignment = Alignment.TopCenter,
     ) {
@@ -179,6 +204,7 @@ fun DashboardScreen(
         item(key = "net_total_hero") {
           NetTotalHeroCard(
             netBalanceCents = uiState.netBalanceCents,
+            liveConnectionCount = uiState.connections.size,
             hasSyncLinked =
               uiState.syncMetadata.localFolderUri != null || uiState.syncMetadata.driveAuthorized,
             onSyncClick = { showSyncSheet = true },
@@ -206,9 +232,13 @@ fun DashboardScreen(
 
   if (showAddSheet) {
     AddAccountSheet(
+      isPlaidConfigured = uiState.isPlaidConfigured,
+      isSyncing = uiState.isSyncing,
       onDismiss = { showAddSheet = false },
-      onSaveAccount = { instId, instName, label, category, balanceCents ->
-        onAddAccount(instId, instName, label, category, balanceCents)
+      onLaunchPlaidLink = onLaunchPlaidLink,
+      onConnectSimpleFin = onConnectSimpleFin,
+      onSaveManualAccount = { instId, instName, label, category, balanceCents ->
+        onAddManualAccount(instId, instName, label, category, balanceCents)
         showAddSheet = false
       },
     )
@@ -232,6 +262,7 @@ fun DashboardScreen(
   if (showSyncSheet) {
     SyncSheet(
       syncMetadata = uiState.syncMetadata,
+      liveConnectionCount = uiState.connections.size,
       savedPassphraseHint = uiState.savedPassphraseHint,
       isSyncing = uiState.isSyncing,
       onDismiss = { showSyncSheet = false },
@@ -247,6 +278,7 @@ fun DashboardScreen(
 @Composable
 private fun NetTotalHeroCard(
   netBalanceCents: Long,
+  liveConnectionCount: Int,
   hasSyncLinked: Boolean,
   onSyncClick: () -> Unit,
 ) {
@@ -299,7 +331,12 @@ private fun NetTotalHeroCard(
               modifier = Modifier.size(12.dp),
             )
             Text(
-              text = if (hasSyncLinked) "YAML synced" else "Encrypted",
+              text =
+                when {
+                  liveConnectionCount > 0 -> "$liveConnectionCount live"
+                  hasSyncLinked -> "YAML synced"
+                  else -> "Encrypted"
+                },
               style = MaterialTheme.typography.labelSmall,
               color = MaterialTheme.colorScheme.onSurface,
             )
@@ -331,7 +368,6 @@ private fun CategoryGroupSection(
         ) { it / 6 },
   ) {
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-      // Category header + Category sum right next to it
       Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -441,7 +477,7 @@ private fun EmptyDashboardCard(
       )
       Spacer(modifier = Modifier.height(6.dp))
       Text(
-        text = stringResource(R.string.empty_subtitle),
+        text = "Connect institutions via Plaid or SimpleFIN, or import an encrypted YAML config.",
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,

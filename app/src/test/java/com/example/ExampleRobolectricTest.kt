@@ -5,6 +5,9 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.crypto.YamlCryptoEngine
 import com.example.data.model.AccountCategory
 import com.example.data.model.AccountItem
+import com.example.data.model.LinkedConnection
+import com.example.data.model.SyncProvider
+import com.example.data.sync.SimpleFinClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -25,42 +28,102 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `encrypted yaml config roundtrip works under Android Base64`() {
+  fun `encrypted yaml config roundtrip preserves accounts and live connections`() {
     val accounts =
       listOf(
         AccountItem(
           id = "1",
-          institutionId = "chase",
-          institutionName = "Chase",
-          accountLabel = "Checking",
+          institutionId = "msufcu",
+          institutionName = "MSU Federal Credit Union",
+          accountLabel = "Spartan Checking",
           category = AccountCategory.CHECKING,
           balanceCents = 425000L,
+          provider = SyncProvider.PLAID,
+          connectionId = "plaid_item_1",
+          externalAccountId = "ext_1",
         ),
         AccountItem(
           id = "2",
-          institutionId = "amex",
-          institutionName = "American Express",
-          accountLabel = "Gold",
-          category = AccountCategory.CREDIT_CARDS,
-          balanceCents = 115025L,
-        ),
-        AccountItem(
-          id = "3",
-          institutionId = "vanguard",
-          institutionName = "Vanguard",
-          accountLabel = "401k",
-          category = AccountCategory.RETIREMENT,
-          balanceCents = 8520000L,
+          institutionId = "aidvantage",
+          institutionName = "Aidvantage",
+          accountLabel = "Federal Student Loan",
+          category = AccountCategory.LOANS_MORTGAGE,
+          balanceCents = 1850000L,
+          provider = SyncProvider.SIMPLEFIN,
+          connectionId = "sf_conn_1",
+          externalAccountId = "sf_ext_2",
         ),
       )
 
-    val encrypted = YamlCryptoEngine.encryptYamlConfig(accounts, "raven-secret-pass".toCharArray())
+    val connections =
+      listOf(
+        LinkedConnection(
+          id = "plaid_item_1",
+          provider = SyncProvider.PLAID,
+          institutionId = "msufcu",
+          institutionName = "MSU Federal Credit Union",
+          credential = "access-production-sample-token",
+        ),
+        LinkedConnection(
+          id = "sf_conn_1",
+          provider = SyncProvider.SIMPLEFIN,
+          institutionId = "aidvantage",
+          institutionName = "Aidvantage",
+          credential = "https://user:pass@beta-bridge.simplefin.org/simplefin",
+        ),
+      )
+
+    val encrypted =
+      YamlCryptoEngine.encryptYamlConfig(
+        accounts = accounts,
+        passphrase = "raven-secret-pass".toCharArray(),
+        connections = connections,
+      )
     assertTrue(encrypted.contains("format: raven-encrypted-yaml-v1"))
     assertTrue(encrypted.contains("cipher: AES-256-GCM"))
 
-    val decrypted = YamlCryptoEngine.decryptYamlConfig(encrypted, "raven-secret-pass".toCharArray())
-    assertEquals(3, decrypted.size)
-    assertEquals("vanguard", decrypted[2].institutionId)
-    assertEquals(8520000L, decrypted[2].balanceCents)
+    val decrypted =
+      YamlCryptoEngine.decryptYamlConfig(encrypted, "raven-secret-pass".toCharArray())
+    assertEquals(2, decrypted.accounts.size)
+    assertEquals(2, decrypted.connections.size)
+    assertEquals(SyncProvider.PLAID, decrypted.connections[0].provider)
+    assertEquals(SyncProvider.SIMPLEFIN, decrypted.connections[1].provider)
+    assertEquals(1850000L, decrypted.accounts[1].balanceCents)
+  }
+
+  @Test
+  fun `simplefin parser maps institutions and categories`() {
+    val sampleJson =
+      """
+      {
+        "errors": [],
+        "accounts": [
+          {
+            "id": "acc_1",
+            "name": "401(k) Plan",
+            "currency": "USD",
+            "balance": "124500.75",
+            "org": { "name": "Empower Retirement" }
+          },
+          {
+            "id": "acc_2",
+            "name": "Direct Unsubsidized Loan",
+            "currency": "USD",
+            "balance": "-14200.50",
+            "org": { "name": "Aidvantage" }
+          }
+        ]
+      }
+      """.trimIndent()
+
+    val parsed = SimpleFinClient().parseAccountsJson(sampleJson, "sf_test")
+    assertEquals(2, parsed.size)
+    assertEquals("empower", parsed[0].institutionId)
+    assertEquals(AccountCategory.RETIREMENT, parsed[0].category)
+    assertEquals(12_450_075L, parsed[0].balanceCents)
+
+    assertEquals("aidvantage", parsed[1].institutionId)
+    assertEquals(AccountCategory.LOANS_MORTGAGE, parsed[1].category)
+    assertEquals(1_420_050L, parsed[1].balanceCents)
   }
 }
