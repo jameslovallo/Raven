@@ -1,8 +1,9 @@
 package com.example.ui.components
 
 import android.content.Context
-import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import androidx.compose.ui.graphics.ImageBitmap
@@ -23,20 +24,37 @@ fun drawableToImageBitmap(drawable: Drawable): ImageBitmap {
     drawable.intrinsicHeight.coerceAtLeast(1),
     Bitmap.Config.ARGB_8888,
   )
-  val canvas = android.graphics.Canvas(bitmap)
+  val canvas = Canvas(bitmap)
   drawable.setBounds(0, 0, canvas.width, canvas.height)
   drawable.draw(canvas)
   return bitmap.asImageBitmap()
 }
 
-fun getInstalledLauncherApps(context: Context): List<AppInfo> {
+private fun ApplicationInfo.isUserInstalled(includeUpdatedSystemApps: Boolean): Boolean {
+  val isSystem = (flags and ApplicationInfo.FLAG_SYSTEM) != 0
+  val isUpdatedSystem = (flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+  return !isSystem || (includeUpdatedSystemApps && isUpdatedSystem)
+}
+
+fun getInstalledLauncherApps(
+  context: Context,
+  userAppsOnly: Boolean = true,
+  includeUpdatedSystemApps: Boolean = true,
+  requireLaunchIntent: Boolean = true,
+): List<AppInfo> {
   val pm = context.packageManager
-  val packages = pm.getInstalledPackages(0)
-  return packages
+  return pm.getInstalledPackages(0)
     .mapNotNull { pkgInfo ->
       val pkg = pkgInfo.packageName
-      val launchIntent = pm.getLaunchIntentForPackage(pkg) ?: return@mapNotNull null
       val appInfo = pkgInfo.applicationInfo ?: return@mapNotNull null
+
+      if (userAppsOnly && !appInfo.isUserInstalled(includeUpdatedSystemApps)) {
+        return@mapNotNull null
+      }
+      if (requireLaunchIntent && pm.getLaunchIntentForPackage(pkg) == null) {
+        return@mapNotNull null
+      }
+
       val appName = pm.getApplicationLabel(appInfo).toString()
       val icon = runCatching { pm.getApplicationIcon(pkg) }.getOrNull() ?: return@mapNotNull null
       AppInfo(packageName = pkg, appName = appName, icon = icon)
