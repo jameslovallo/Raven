@@ -5,9 +5,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -48,7 +47,6 @@ import com.example.data.model.SyncProvider
 import com.example.data.model.formatCurrencyCents
 import com.example.ui.theme.RavenTonalRoles
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun CategoryGroupSection(
   group: CategoryGroup,
@@ -104,7 +102,6 @@ fun CategoryGroupSection(
   }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun InstitutionAccountsCard(
   accounts: List<AccountItem>,
@@ -115,6 +112,7 @@ fun InstitutionAccountsCard(
   onOpenAppPicker: (List<String>, String, List<AppInfo>) -> Unit,
 ) {
   val institution = accounts.first()
+  val isManualGroup = accounts.all { it.provider == SyncProvider.MANUAL }
   Surface(
     shape = RoundedCornerShape(22.dp),
     color = RavenTonalRoles.lowerSheetCard(),
@@ -124,8 +122,9 @@ fun InstitutionAccountsCard(
       Row(
         modifier =
           Modifier.fillMaxWidth()
+            .heightIn(min = 48.dp)
             .clickable {
-              if (accounts.all { it.provider == SyncProvider.MANUAL }) {
+              if (isManualGroup) {
                 onOpenManualBrowser(accounts.first().id)
                 return@clickable
               }
@@ -141,14 +140,19 @@ fun InstitutionAccountsCard(
                 onOpenAppPicker(accountIds, institution.institutionName, apps)
               }
             }
-            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 10.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 10.dp)
+            .testTag("institution_header_${institution.id}"),
         verticalAlignment = Alignment.CenterVertically,
       ) {
         InstitutionLogo(
           institutionId = institution.institutionId,
           institutionName = institution.institutionName,
           linkedPackageName =
-            accounts.firstNotNullOfOrNull { linkedApps[it.id]?.takeIf { pkg -> pkg.isNotBlank() } },
+            if (isManualGroup) {
+              null
+            } else {
+              accounts.firstNotNullOfOrNull { linkedApps[it.id]?.takeIf { pkg -> pkg.isNotBlank() } }
+            },
           size = 30.dp,
           logoBase64 = institution.logoBase64,
           logoUrl = institution.logoUrl,
@@ -171,13 +175,8 @@ fun InstitutionAccountsCard(
         Row(
           modifier =
             Modifier.fillMaxWidth()
-              .combinedClickable(
-                onClick = {
-                  if (account.provider == SyncProvider.MANUAL) onOpenManualBrowser(account.id)
-                  else onAccountClick(account)
-                },
-                onLongClick = { onAccountClick(account) },
-              )
+              .heightIn(min = 48.dp)
+              .clickable { onAccountClick(account) }
               .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = bottomPadding)
               .testTag("account_row_${account.id}"),
           horizontalArrangement = Arrangement.SpaceBetween,

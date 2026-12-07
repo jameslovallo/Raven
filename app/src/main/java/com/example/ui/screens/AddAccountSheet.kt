@@ -1,9 +1,6 @@
 package com.example.ui.screens
 
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,14 +11,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -29,13 +22,11 @@ import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Sync
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -46,26 +37,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.AccountCategory
-import com.example.data.model.InstitutionCatalog
 import com.example.data.model.ReminderFrequency
-import com.example.data.model.institutionIconUrl
 import com.example.data.sync.PlaidProductFocus
 import com.example.ui.browser.SimpleFinWebContent
-import com.example.ui.browser.normalizeTypedUrl
-import com.example.ui.components.CategoryDropdownField
-import com.example.ui.components.ImageUploadRow
-import com.example.ui.components.InstitutionLogo
-import com.example.ui.components.ReminderScheduleRow
 import java.time.LocalDate
 
 private enum class ConnectPage(val title: String) {
@@ -167,7 +146,17 @@ fun AddAccountSheet(
         }
         ConnectPage.MANUAL_FORM -> {
           ManualAccountForm(
-            onCreateAccount = onCreateManualAccount,
+            isEditMode = false,
+            onSubmit = { title, category, imageUri, _, websiteUrl, reminderDate, reminderFreq, _ ->
+              onCreateManualAccount(
+                title,
+                category,
+                imageUri,
+                websiteUrl.orEmpty(),
+                reminderDate,
+                reminderFreq,
+              )
+            },
             onRequestNotificationPermission = onRequestNotificationPermission,
           )
         }
@@ -201,150 +190,6 @@ private fun ConnectChoiceButton(
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       }
-    }
-  }
-}
-
-@Composable
-private fun ManualAccountForm(
-  onCreateAccount: (
-    title: String,
-    category: AccountCategory,
-    imageUri: Uri?,
-    websiteUrl: String,
-    reminderDate: LocalDate?,
-    reminderFrequency: ReminderFrequency?,
-  ) -> Unit,
-  onRequestNotificationPermission: () -> Unit,
-) {
-  val focusManager = LocalFocusManager.current
-
-  var title by remember { mutableStateOf("") }
-  var pickedImageUri by remember { mutableStateOf<Uri?>(null) }
-  var website by remember { mutableStateOf("") }
-  var category by remember { mutableStateOf(AccountCategory.CHECKING) }
-  var reminderDate by remember { mutableStateOf<LocalDate?>(LocalDate.now()) }
-  var reminderFrequency by remember { mutableStateOf(ReminderFrequency.MONTHLY) }
-
-  val filePickerLauncher =
-    rememberLauncherForActivityResult(
-      contract = ActivityResultContracts.OpenDocument(),
-      onResult = { uri ->
-        if (uri != null) pickedImageUri = uri
-      },
-    )
-
-  val normalizedWebsite = normalizeTypedUrl(website)
-  val brand = remember(title) { InstitutionCatalog.matchByInstitutionName(title) }
-  val previewLogoUrl =
-    if (pickedImageUri == null) institutionIconUrl(normalizedWebsite) else null
-  val canOpen = title.isNotBlank() && normalizedWebsite != null
-
-  fun launchFilePicker() {
-    filePickerLauncher.launch(arrayOf("image/*"))
-  }
-
-  fun openWebsite() {
-    val url = normalizedWebsite ?: return
-    focusManager.clearFocus()
-    if (reminderDate != null) {
-      onRequestNotificationPermission()
-    }
-    onCreateAccount(
-      title.trim(),
-      category,
-      pickedImageUri,
-      url,
-      reminderDate,
-      if (reminderDate != null) reminderFrequency else null,
-    )
-  }
-
-  Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-      InstitutionLogo(
-        institutionId = brand?.id ?: "custom",
-        institutionName = title.ifBlank { "Manual account" },
-        logoUrl = previewLogoUrl,
-        overrideImageModel = pickedImageUri,
-        size = 56.dp,
-        modifier = Modifier.clip(CircleShape).clickable { launchFilePicker() },
-      )
-      Spacer(modifier = Modifier.width(14.dp))
-      Column(modifier = Modifier.weight(1f)) {
-        Text(
-          text = title.ifBlank { "New manual account" },
-          style = MaterialTheme.typography.titleLarge,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-          text = "Raven reads the balance from the website.",
-          style = MaterialTheme.typography.bodyMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      }
-    }
-
-    OutlinedTextField(
-      value = title,
-      onValueChange = { title = it },
-      label = { Text("Title") },
-      placeholder = { Text("e.g. Chase Sapphire or My local credit union") },
-      singleLine = true,
-      shape = RoundedCornerShape(16.dp),
-      modifier = Modifier.fillMaxWidth().testTag("manual_title_input"),
-    )
-
-    ImageUploadRow(
-      hasImage = pickedImageUri != null,
-      onUploadClick = { launchFilePicker() },
-      onClearClick = { pickedImageUri = null },
-    )
-
-    OutlinedTextField(
-      value = website,
-      onValueChange = { website = it },
-      label = { Text("Website URL") },
-      placeholder = { Text("https://mybank.com/login") },
-      supportingText = { Text("Raven opens this site in its private in-app browser.") },
-      isError = website.isNotBlank() && normalizedWebsite == null,
-      singleLine = true,
-      shape = RoundedCornerShape(16.dp),
-      keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-      keyboardActions = KeyboardActions(onGo = { if (canOpen) openWebsite() }),
-      modifier = Modifier.fillMaxWidth().testTag("manual_website_input"),
-    )
-
-    CategoryDropdownField(
-      selected = category,
-      onSelected = { category = it },
-      modifier = Modifier.fillMaxWidth().testTag("manual_category_selector"),
-    )
-
-    ReminderScheduleRow(
-      selectedDate = reminderDate,
-      selectedFrequency = reminderFrequency,
-      onDateChange = { picked ->
-        reminderDate = picked
-        if (picked != null) onRequestNotificationPermission()
-      },
-      onFrequencyChange = { freq ->
-        reminderFrequency = freq
-        if (reminderDate == null) reminderDate = LocalDate.now()
-        onRequestNotificationPermission()
-      },
-    )
-
-    Button(
-      onClick = { openWebsite() },
-      enabled = canOpen,
-      shape = RoundedCornerShape(18.dp),
-      modifier = Modifier.fillMaxWidth().height(52.dp).testTag("manual_open_website_button"),
-    ) {
-      Icon(Icons.Rounded.Language, contentDescription = null, modifier = Modifier.size(18.dp))
-      Spacer(modifier = Modifier.width(8.dp))
-      Text("Open website")
     }
   }
 }

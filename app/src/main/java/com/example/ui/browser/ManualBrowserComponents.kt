@@ -1,8 +1,10 @@
 package com.example.ui.browser
 
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -14,6 +16,7 @@ import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -26,14 +29,59 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.model.AccountItem
+import com.example.ui.components.InstitutionLogo
+
+@Composable
+internal fun BrowserHeaderBar(
+  account: AccountItem?,
+  onClose: () -> Unit,
+) {
+  Row(
+    modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 6.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    if (account != null) {
+      InstitutionLogo(
+        institutionId = account.institutionId,
+        institutionName = account.institutionName,
+        size = 28.dp,
+        logoBase64 = account.logoBase64,
+        logoUrl = account.logoUrl,
+        logoAssetName = account.logoAssetName,
+      )
+      Spacer(modifier = Modifier.width(10.dp))
+    }
+    Text(
+      text = account?.institutionName ?: "Website",
+      style = MaterialTheme.typography.titleMedium,
+      fontWeight = FontWeight.SemiBold,
+      color = MaterialTheme.colorScheme.onSurface,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+      modifier = Modifier.weight(1f),
+    )
+    Spacer(modifier = Modifier.width(8.dp))
+    FilledTonalButton(
+      onClick = onClose,
+      shape = RoundedCornerShape(18.dp),
+      contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+      modifier = Modifier.heightIn(min = 48.dp).testTag("browser_close"),
+    ) {
+      Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
+      Spacer(modifier = Modifier.width(6.dp))
+      Text("Close")
+    }
+  }
+}
 
 @Composable
 internal fun BrowserToolbar(
   canGoBack: Boolean,
   canGoForward: Boolean,
   wandArmed: Boolean,
-  onClose: () -> Unit,
   onBack: () -> Unit,
   onForward: () -> Unit,
   onReload: () -> Unit,
@@ -43,9 +91,6 @@ internal fun BrowserToolbar(
     modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    IconButton(onClick = onClose, modifier = Modifier.testTag("browser_close")) {
-      Icon(Icons.Rounded.Close, contentDescription = "Close")
-    }
     IconButton(onClick = onBack, enabled = canGoBack) {
       Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
     }

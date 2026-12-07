@@ -244,11 +244,14 @@ fun ManualBrowserScreen(
     )
 
     Column(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+      BrowserHeaderBar(
+        account = account,
+        onClose = onClose,
+      )
       BrowserToolbar(
         canGoBack = canGoBack,
         canGoForward = canGoForward,
         wandArmed = wandArmed,
-        onClose = onClose,
         onBack = { webViewRef.instance?.goBack() },
         onForward = { webViewRef.instance?.goForward() },
         onReload = {

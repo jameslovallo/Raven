@@ -137,6 +137,18 @@ fun DashboardScreen(
     newImageUri: Uri?,
     clearUploadedImage: Boolean,
   ) -> Unit,
+  onCustomizeManualAccount: (
+    accountId: String,
+    orgAccountIds: List<String>,
+    title: String,
+    category: AccountCategory,
+    newImageUri: Uri?,
+    clearUploadedImage: Boolean,
+    websiteUrl: String?,
+    reminderDate: LocalDate?,
+    reminderFrequency: ReminderFrequency?,
+    openWebsiteAfter: Boolean,
+  ) -> Unit = { _, _, _, _, _, _, _, _, _, _ -> },
 ) {
   val context = LocalContext.current
   val snackbarHostState = remember { SnackbarHostState() }
@@ -398,6 +410,8 @@ fun DashboardScreen(
       onUnlinkLocalFolder = onUnlinkLocalFolder,
       onConnectDrive = onConnectDrive,
       onDisconnectDrive = onDisconnectDrive,
+      onCustomizeManualAccount = onCustomizeManualAccount,
+      onRequestNotificationPermission = requestNotificationPermission,
     )
   }
 

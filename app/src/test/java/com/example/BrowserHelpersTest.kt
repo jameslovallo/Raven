@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -137,9 +138,10 @@ class BrowserHelpersTest {
   }
 
   @Test
-  fun `custom manual setup opens browser screen for Aidvantage URL without crashing`() {
+  fun `custom manual setup opens browser screen for Aidvantage URL with explicit Close button`() {
     var createdUrl: String? = null
     var createdAccount by mutableStateOf<AccountItem?>(null)
+    var closed = false
 
     composeTestRule.setContent {
       RavenTheme {
@@ -165,11 +167,11 @@ class BrowserHelpersTest {
                 )
             },
           )
-        } else {
+        } else if (!closed) {
           ManualBrowserScreen(
             account = createdAccount,
             manualAccounts = listOf(createdAccount!!),
-            onClose = {},
+            onClose = { closed = true },
             onCaptured = {},
             onBalanceDetected = { _, _ -> },
           )
@@ -191,5 +193,10 @@ class BrowserHelpersTest {
     assertEquals(aidvantageUrl, createdUrl)
     composeTestRule.onNodeWithTag("browser_url_bar").assertIsDisplayed()
     composeTestRule.onNodeWithTag("manual_browser_webview").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("browser_close").assertIsDisplayed().assertTextContains("Close")
+
+    composeTestRule.onNodeWithTag("browser_close").performClick()
+    composeTestRule.waitForIdle()
+    assertTrue(closed)
   }
 }

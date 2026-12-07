@@ -15,6 +15,7 @@ import com.example.data.model.AccountCategory
 import com.example.data.model.AccountItem
 import com.example.data.model.CategoryGroup
 import com.example.data.model.DashboardSection
+import com.example.data.model.InstitutionCatalog
 import com.example.data.model.LinkedConnection
 import com.example.data.model.ReminderFrequency
 import com.example.data.model.SyncMetadata
@@ -44,6 +45,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 data class RavenUiState(
@@ -74,6 +77,7 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
 
   private val repository = RavenRepository(application.applicationContext)
   private val syncCoordinator = SyncCoordinator(repository)
+  private val accountWriteMutex = Mutex()
 
   private val accountsFlow = MutableStateFlow<List<AccountItem>>(emptyList())
   private val connectionsFlow = MutableStateFlow<List<LinkedConnection>>(emptyList())
@@ -291,30 +295,34 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
     balanceCents: Long,
   ) {
     viewModelScope.launch {
-      val updated =
-        AccountEditLogic.updateAccountDetails(
-          accounts = accountsFlow.value,
-          accountId = accountId,
-          institutionName = institutionName,
-          accountLabel = accountLabel,
-          category = category,
-          balanceCents = balanceCents,
-        )
-      accountsFlow.value = updated
-      repository.savePayload(updated, connectionsFlow.value)
-      statusFlow.value = "Updated account"
+      accountWriteMutex.withLock {
+        val updated =
+          AccountEditLogic.updateAccountDetails(
+            accounts = accountsFlow.value,
+            accountId = accountId,
+            institutionName = institutionName,
+            accountLabel = accountLabel,
+            category = category,
+            balanceCents = balanceCents,
+          )
+        accountsFlow.value = updated
+        repository.savePayload(updated, connectionsFlow.value)
+        statusFlow.value = "Updated account"
+      }
     }
   }
 
   fun setAccountHidden(accountId: String, hidden: Boolean) {
     viewModelScope.launch {
-      val updated =
-        accountsFlow.value.map { item ->
-          if (item.id == accountId) item.copy(isHidden = hidden) else item
-        }
-      accountsFlow.value = updated
-      repository.savePayload(updated, connectionsFlow.value)
-      statusFlow.value = if (hidden) "Account hidden from overview" else "Account shown on overview"
+      accountWriteMutex.withLock {
+        val updated =
+          accountsFlow.value.map { item ->
+            if (item.id == accountId) item.copy(isHidden = hidden) else item
+          }
+        accountsFlow.value = updated
+        repository.savePayload(updated, connectionsFlow.value)
+        statusFlow.value = if (hidden) "Account hidden from overview" else "Account shown on overview"
+      }
     }
   }
 
@@ -372,28 +380,32 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
 
   fun saveManualCapture(capture: ManualCapture) {
     viewModelScope.launch {
-      val updated = AccountEditLogic.applyManualCapture(accountsFlow.value, capture)
-      accountsFlow.value = updated
-      repository.savePayload(updated, connectionsFlow.value)
-      statusFlow.value = "Balance saved"
+      accountWriteMutex.withLock {
+        val updated = AccountEditLogic.applyManualCapture(accountsFlow.value, capture)
+        accountsFlow.value = updated
+        repository.savePayload(updated, connectionsFlow.value)
+        statusFlow.value = "Balance saved"
+      }
     }
   }
 
   fun applyDetectedBalance(accountId: String, cents: Long) {
-    val current = accountsFlow.value.firstOrNull { it.id == accountId } ?: return
     val newCents = kotlin.math.abs(cents)
     viewModelScope.launch {
-      val updated =
-        accountsFlow.value.map { item ->
-          if (item.id == accountId) {
-            item.copy(balanceCents = newCents, updatedAtEpochMs = System.currentTimeMillis())
-          } else {
-            item
+      accountWriteMutex.withLock {
+        val current = accountsFlow.value.firstOrNull { it.id == accountId } ?: return@withLock
+        val updated =
+          accountsFlow.value.map { item ->
+            if (item.id == accountId) {
+              item.copy(balanceCents = newCents, updatedAtEpochMs = System.currentTimeMillis())
+            } else {
+              item
+            }
           }
-        }
-      accountsFlow.value = updated
-      repository.savePayload(updated, connectionsFlow.value)
-      if (current.balanceCents != newCents) statusFlow.value = "Balance updated"
+        accountsFlow.value = updated
+        repository.savePayload(updated, connectionsFlow.value)
+        if (current.balanceCents != newCents) statusFlow.value = "Balance updated"
+      }
     }
   }
 
@@ -407,47 +419,143 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
     clearUploadedImage: Boolean = false,
   ) {
     viewModelScope.launch {
-      val uploadedAsset =
-        newImageUri?.let { uri -> repository.savePickedAsset(uri).getOrNull() }
-      val cleanWebsite = websiteUrl?.trim()?.takeIf { it.isNotEmpty() }
-      val effectiveFrequency =
-        if (reminderDate != null) reminderFrequency ?: ReminderFrequency.MONTHLY else null
+      accountWriteMutex.withLock {
+        val uploadedAsset =
+          newImageUri?.let { uri -> repository.savePickedAsset(uri).getOrNull() }
+        val cleanWebsite = websiteUrl?.trim()?.takeIf { it.isNotEmpty() }
+        val effectiveFrequency =
+          if (reminderDate != null) reminderFrequency ?: ReminderFrequency.MONTHLY else null
 
-      var changed: AccountItem? = null
-      val updated =
-        accountsFlow.value.map { item ->
-          if (item.id == accountId) {
-            val nextAssetName =
-              when {
-                uploadedAsset != null -> uploadedAsset
-                clearUploadedImage -> null
-                else -> item.logoAssetName
-              }
-            val nextLogoUrl =
-              when {
-                uploadedAsset != null -> null
-                clearUploadedImage -> institutionIconUrl(cleanWebsite)
-                else -> item.logoUrl
-              }
-            item
-              .copy(
-                manualSourceUrl = cleanWebsite,
-                logoAssetName = nextAssetName,
-                logoUrl = nextLogoUrl,
-                paymentDayOfMonth =
-                  reminderDate?.dayOfMonth?.takeIf { effectiveFrequency == ReminderFrequency.MONTHLY },
-                reminderAnchorDate = reminderDate?.toString(),
-                reminderFrequency = effectiveFrequency,
-                balanceLocator = if (resetBalanceLocation) null else item.balanceLocator,
-              )
-              .also { changed = it }
-          } else {
-            item
+        var changed: AccountItem? = null
+        val updated =
+          accountsFlow.value.map { item ->
+            if (item.id == accountId) {
+              val nextAssetName =
+                when {
+                  uploadedAsset != null -> uploadedAsset
+                  clearUploadedImage -> null
+                  else -> item.logoAssetName
+                }
+              val nextLogoUrl =
+                when {
+                  uploadedAsset != null -> null
+                  clearUploadedImage -> institutionIconUrl(cleanWebsite)
+                  else -> item.logoUrl
+                }
+              item
+                .copy(
+                  manualSourceUrl = cleanWebsite,
+                  logoAssetName = nextAssetName,
+                  logoUrl = nextLogoUrl,
+                  paymentDayOfMonth =
+                    reminderDate?.dayOfMonth?.takeIf { effectiveFrequency == ReminderFrequency.MONTHLY },
+                  reminderAnchorDate = reminderDate?.toString(),
+                  reminderFrequency = effectiveFrequency,
+                  balanceLocator = if (resetBalanceLocation) null else item.balanceLocator,
+                )
+                .also { changed = it }
+            } else {
+              item
+            }
           }
+        accountsFlow.value = updated
+        repository.savePayload(updated, connectionsFlow.value)
+        changed?.let { PaymentReminders.schedule(getApplication(), it) }
+      }
+    }
+  }
+
+  fun customizeManualAccount(
+    accountId: String,
+    orgAccountIds: List<String>,
+    title: String,
+    category: AccountCategory,
+    newImageUri: Uri? = null,
+    clearUploadedImage: Boolean = false,
+    websiteUrl: String? = null,
+    reminderDate: LocalDate? = null,
+    reminderFrequency: ReminderFrequency? = null,
+    openWebsiteAfter: Boolean = false,
+  ) {
+    val trimmedTitle = title.trim()
+    if (trimmedTitle.isEmpty()) return
+    viewModelScope.launch {
+      accountWriteMutex.withLock {
+        val uploadedAsset =
+          newImageUri?.let { uri -> repository.savePickedAsset(uri).getOrNull() }
+        val cleanWebsite = websiteUrl?.trim()?.takeIf { it.isNotEmpty() }
+        val effectiveFrequency =
+          if (reminderDate != null) reminderFrequency ?: ReminderFrequency.MONTHLY else null
+        val matchedBrand = InstitutionCatalog.matchByInstitutionName(trimmedTitle)
+        val groupIds = (orgAccountIds + accountId).toSet()
+
+        var changed: AccountItem? = null
+        val updated =
+          accountsFlow.value.map { item ->
+            when {
+              item.id == accountId -> {
+                val nextInstitutionId =
+                  when {
+                    matchedBrand != null -> matchedBrand.id
+                    item.institutionName.equals(trimmedTitle, ignoreCase = true) -> item.institutionId
+                    else -> "custom"
+                  }
+                val nextAssetName =
+                  when {
+                    uploadedAsset != null -> uploadedAsset
+                    clearUploadedImage -> null
+                    else -> item.logoAssetName
+                  }
+                val nextLogoUrl =
+                  when {
+                    uploadedAsset != null -> null
+                    !nextAssetName.isNullOrBlank() -> null
+                    else -> institutionIconUrl(cleanWebsite)
+                  }
+                val resetLocator = item.manualSourceUrl != cleanWebsite && cleanWebsite != null
+                item
+                  .copy(
+                    institutionId = nextInstitutionId,
+                    institutionName = trimmedTitle,
+                    category = category,
+                    manualSourceUrl = cleanWebsite,
+                    logoAssetName = nextAssetName,
+                    logoUrl = nextLogoUrl,
+                    paymentDayOfMonth =
+                      reminderDate?.dayOfMonth?.takeIf {
+                        effectiveFrequency == ReminderFrequency.MONTHLY
+                      },
+                    reminderAnchorDate = reminderDate?.toString(),
+                    reminderFrequency = effectiveFrequency,
+                    balanceLocator = if (resetLocator) null else item.balanceLocator,
+                    updatedAtEpochMs = System.currentTimeMillis(),
+                  )
+                  .also { changed = it }
+              }
+              item.id in groupIds -> {
+                val nextInstitutionId =
+                  when {
+                    matchedBrand != null -> matchedBrand.id
+                    item.institutionName.equals(trimmedTitle, ignoreCase = true) -> item.institutionId
+                    else -> "custom"
+                  }
+                item.copy(
+                  institutionId = nextInstitutionId,
+                  institutionName = trimmedTitle,
+                  updatedAtEpochMs = System.currentTimeMillis(),
+                )
+              }
+              else -> item
+            }
+          }
+        accountsFlow.value = updated
+        repository.savePayload(updated, connectionsFlow.value)
+        changed?.let { PaymentReminders.schedule(getApplication(), it) }
+        statusFlow.value = "Updated $trimmedTitle"
+        if (openWebsiteAfter) {
+          manualBrowserFlow.value = ManualBrowserRequest(accountId)
         }
-      accountsFlow.value = updated
-      repository.savePayload(updated, connectionsFlow.value)
-      changed?.let { PaymentReminders.schedule(getApplication(), it) }
+      }
     }
   }
 

@@ -58,6 +58,7 @@ import com.example.data.model.ReminderFrequency
 import com.example.data.model.SyncProvider
 import com.example.data.model.formatCurrencyCents
 import com.example.reminders.PaymentReminders
+import com.example.ui.browser.normalizeTypedUrl
 import com.example.ui.components.CategoryDropdownField
 import com.example.ui.components.ImageUploadRow
 import com.example.ui.components.InstitutionLogo
@@ -336,9 +337,11 @@ fun EditAccountSheet(
               ) {
                 notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
               }
+              val normalizedWebsite =
+                normalizeTypedUrl(websiteInput) ?: websiteInput.trim().takeIf { it.isNotEmpty() }
               onSaveManualSettings(
                 account.id,
-                websiteInput,
+                normalizedWebsite,
                 reminderDate,
                 if (reminderDate != null) reminderFrequency else null,
                 resetLocation,

@@ -48,6 +48,7 @@ fun InstitutionsSection(
   onChooseLinkedApp: (accountIds: List<String>, title: String) -> Unit,
   onRenameClick: (SettingsOrganization) -> Unit,
   onRemoveClick: (SettingsOrganization) -> Unit,
+  onCustomizeCustomOrg: (SettingsOrganization) -> Unit = {},
 ) {
   Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
     Text(
@@ -75,6 +76,7 @@ fun InstitutionsSection(
       } else {
         Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
           organizations.forEachIndexed { index, org ->
+            val isCustomOrg = org.provider == SyncProvider.MANUAL
             val linkedPackage =
               org.accountIds.firstNotNullOfOrNull {
                 linkedApps[it]?.takeIf { pkg -> pkg.isNotBlank() }
@@ -91,7 +93,11 @@ fun InstitutionsSection(
                   Modifier.size(48.dp)
                     .clip(CircleShape)
                     .clickable(enabled = org.accountIds.isNotEmpty()) {
-                      onChooseLinkedApp(org.accountIds, org.institutionName)
+                      if (isCustomOrg) {
+                        onCustomizeCustomOrg(org)
+                      } else {
+                        onChooseLinkedApp(org.accountIds, org.institutionName)
+                      }
                     }
                     .testTag("org_logo_button_${org.key}"),
                 contentAlignment = Alignment.Center,
@@ -103,8 +109,10 @@ fun InstitutionsSection(
                   logoBase64 = org.logoBase64,
                   logoUrl = org.logoUrl,
                   logoAssetName = org.logoAssetName,
-                  linkedPackageName = linkedPackage,
-                  accessibilityLabel = "Link app for ${org.institutionName}",
+                  linkedPackageName = if (isCustomOrg) null else linkedPackage,
+                  accessibilityLabel =
+                    if (isCustomOrg) "Customize ${org.institutionName}"
+                    else "Link app for ${org.institutionName}",
                 )
               }
               Spacer(modifier = Modifier.width(12.dp))
@@ -112,7 +120,9 @@ fun InstitutionsSection(
                 modifier =
                   Modifier.weight(1f)
                     .clip(RoundedCornerShape(12.dp))
-                    .clickable { onRenameClick(org) }
+                    .clickable {
+                      if (isCustomOrg) onCustomizeCustomOrg(org) else onRenameClick(org)
+                    }
                     .padding(horizontal = 4.dp, vertical = 4.dp)
                     .testTag("org_name_button_${org.key}"),
               ) {

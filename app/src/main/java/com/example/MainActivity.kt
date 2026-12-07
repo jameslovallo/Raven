@@ -146,6 +146,7 @@ class MainActivity : ComponentActivity() {
             onLoadInstalledApps = { cb -> viewModel.loadInstalledApps(context, cb) },
             onOpenManualBrowser = viewModel::openManualBrowser,
             onSaveManualSettings = viewModel::updateManualAccountSettings,
+            onCustomizeManualAccount = viewModel::customizeManualAccount,
           )
           manualBrowserRequest?.takeIf { !uiState.isLoading }?.let { request ->
             key(request.accountId ?: "new_manual") {
