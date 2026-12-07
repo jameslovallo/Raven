@@ -8,6 +8,8 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -94,6 +96,7 @@ import com.example.data.model.AccountItem
 import com.example.data.model.CategoryGroup
 import com.example.data.model.DashboardSection
 import com.example.data.model.InstitutionCatalog
+import com.example.data.model.SyncProvider
 import com.example.data.model.formatCurrencyCents
 import com.example.data.sync.PlaidProductFocus
 import com.example.ui.PendingDriveAction
@@ -129,11 +132,10 @@ fun DashboardScreen(
   onConnectSimpleFin: (String) -> Unit,
   onRefreshLiveBalances: () -> Unit,
   onAddManualAccount: (
-    institutionId: String,
-    institutionName: String,
-    accountLabel: String,
+    title: String,
     category: AccountCategory,
-    balanceCents: Long,
+    imageUrl: String?,
+    websiteUrl: String,
   ) -> Unit,
   onUpdateAccount: (
     accountId: String,
@@ -154,6 +156,13 @@ fun DashboardScreen(
   onLinkApp: (accountIds: List<String>, packageName: String, launch: Boolean) -> Unit,
   onClearLinkedApp: (accountIds: List<String>) -> Unit,
   onLoadInstalledApps: ((List<AppInfo>) -> Unit) -> Unit,
+  onOpenManualBrowser: (accountId: String?) -> Unit,
+  onSaveManualSettings: (
+    accountId: String,
+    websiteUrl: String?,
+    paymentDayOfMonth: Int?,
+    resetBalanceLocation: Boolean,
+  ) -> Unit,
 ) {
   val snackbarHostState = remember { SnackbarHostState() }
   val coroutineScope = rememberCoroutineScope()
@@ -294,6 +303,7 @@ fun DashboardScreen(
             onAddClick = { showAddSheet = true },
             onImportClick = { showSettingsSheet = true },
             onHandleInstitutionClick = onHandleInstitutionClick,
+            onOpenManualBrowser = onOpenManualBrowser,
             onOpenAppPicker = { accountIds, title, apps ->
               appPickerFromSettings = false
               availableAppsForPicker = apps
@@ -307,13 +317,12 @@ fun DashboardScreen(
 
   if (showAddSheet) {
     AddAccountSheet(
-      isPlaidConfigured = uiState.isPlaidConfigured,
       isSyncing = uiState.isSyncing,
       onDismiss = { showAddSheet = false },
       onLaunchPlaidLink = onLaunchPlaidLink,
       onConnectSimpleFin = onConnectSimpleFin,
-      onSaveManualAccount = { instId, instName, label, category, balanceCents ->
-        onAddManualAccount(instId, instName, label, category, balanceCents)
+      onCreateManualAccount = { title, category, imageUrl, websiteUrl ->
+        onAddManualAccount(title, category, imageUrl, websiteUrl)
         showAddSheet = false
       },
     )
@@ -331,6 +340,11 @@ fun DashboardScreen(
       onHide = { id ->
         onSetAccountHidden(id, true)
         editingAccount = null
+      },
+      onSaveManualSettings = onSaveManualSettings,
+      onOpenWebsite = { id ->
+        editingAccount = null
+        onOpenManualBrowser(id)
       },
     )
   }
@@ -351,6 +365,7 @@ fun DashboardScreen(
         }
       },
       onRenameAccount = onRenameAccount,
+      onOpenAccountSettings = { account -> editingAccount = account },
       onSetAccountHidden = onSetAccountHidden,
       onDismiss = { showSettingsSheet = false },
       onPickLocalFolder = onPickLocalFolder,
@@ -490,6 +505,7 @@ private fun CategoryPagerPage(
   onAddClick: () -> Unit,
   onImportClick: () -> Unit,
   onHandleInstitutionClick: (List<String>, String, String?, (List<AppInfo>) -> Unit) -> Unit,
+  onOpenManualBrowser: (String?) -> Unit,
   onOpenAppPicker: (List<String>, String, List<AppInfo>) -> Unit,
 ) {
   val populatedGroups =
@@ -511,6 +527,7 @@ private fun CategoryPagerPage(
           linkedApps = linkedApps,
           onAccountClick = onAccountClick,
           onHandleInstitutionClick = onHandleInstitutionClick,
+          onOpenManualBrowser = onOpenManualBrowser,
           onOpenAppPicker = onOpenAppPicker,
         )
       }
@@ -527,12 +544,14 @@ private fun CategoryPagerPage(
   }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun CategoryGroupSection(
   group: CategoryGroup,
   linkedApps: Map<String, String>,
   onAccountClick: (AccountItem) -> Unit,
   onHandleInstitutionClick: (List<String>, String, String?, (List<AppInfo>) -> Unit) -> Unit,
+  onOpenManualBrowser: (String?) -> Unit,
   onOpenAppPicker: (List<String>, String, List<AppInfo>) -> Unit,
 ) {
   AnimatedVisibility(
@@ -580,6 +599,11 @@ private fun CategoryGroupSection(
               modifier =
                 Modifier.fillMaxWidth()
                   .clickable {
+                    // Manual accounts open their website instead of a linked app.
+                    if (accounts.all { it.provider == SyncProvider.MANUAL }) {
+                      onOpenManualBrowser(accounts.first().id)
+                      return@clickable
+                    }
                     val brand = InstitutionCatalog.findById(institution.institutionId)
                       ?: InstitutionCatalog.matchByInstitutionName(institution.institutionName)
                     val accountIds = accounts.map { it.id }
@@ -623,7 +647,13 @@ private fun CategoryGroupSection(
               Row(
                 modifier =
                   Modifier.fillMaxWidth()
-                    .clickable { onAccountClick(account) }
+                    .combinedClickable(
+                      onClick = {
+                        if (account.provider == SyncProvider.MANUAL) onOpenManualBrowser(account.id)
+                        else onAccountClick(account)
+                      },
+                      onLongClick = { onAccountClick(account) },
+                    )
                     .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomPadding)
                     .testTag("account_row_${account.id}"),
                 horizontalArrangement = Arrangement.SpaceBetween,

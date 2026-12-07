@@ -1,5 +1,12 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import com.example.reminders.PaymentReminders
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
@@ -26,16 +33,20 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.FilterQuality
 import com.example.ui.components.AppInfo
+import com.example.ui.browser.SimpleFinWebContent
+import com.example.ui.browser.normalizeTypedUrl
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Language
 import com.example.ui.components.rememberDrawableBitmap
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalance
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
@@ -46,7 +57,6 @@ import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Key
-import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Sync
@@ -65,9 +75,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -81,6 +88,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -89,10 +97,10 @@ import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.data.model.AccountCategory
 import com.example.data.model.AccountItem
-import com.example.data.model.InstitutionBrand
 import com.example.data.model.InstitutionCatalog
 import com.example.data.model.SyncMetadata
 import com.example.data.model.SyncProvider
+import com.example.data.model.institutionIconUrl
 import com.example.data.sync.LocalFolderSyncManager
 import com.example.data.sync.PlaidProductFocus
 import com.example.ui.PendingDriveAction
@@ -101,30 +109,33 @@ import java.text.DateFormat
 import java.util.Date
 import kotlin.math.roundToLong
 
-private enum class AddSourceTab(val label: String) {
-  PLAID("Plaid"),
+private enum class ConnectPage(val title: String) {
+  CHOOSER("Connect account"),
   SIMPLEFIN("SimpleFIN"),
-  MANUAL("Manual"),
+  MANUAL_FORM("New manual account"),
 }
 
+/**
+ * Connect-account sheet. Plaid hands off immediately to the full-screen Plaid Link experience;
+ * SimpleFIN opens its setup page in the device browser; Manual creates an account from a title,
+ * image and website URL, then opens the embedded browser to capture the balance.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddAccountSheet(
-  isPlaidConfigured: Boolean,
   isSyncing: Boolean,
   onDismiss: () -> Unit,
   onLaunchPlaidLink: (PlaidProductFocus) -> Unit,
   onConnectSimpleFin: (String) -> Unit,
-  onSaveManualAccount: (
-    institutionId: String,
-    institutionName: String,
-    accountLabel: String,
+  onCreateManualAccount: (
+    title: String,
     category: AccountCategory,
-    balanceCents: Long,
+    imageUrl: String?,
+    websiteUrl: String,
   ) -> Unit,
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-  var activeTab by remember { mutableStateOf(AddSourceTab.PLAID) }
+  var page by remember { mutableStateOf(ConnectPage.CHOOSER) }
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
@@ -133,48 +144,74 @@ fun AddAccountSheet(
   ) {
     Column(
       modifier =
-        Modifier.fillMaxWidth().imePadding().padding(horizontal = 24.dp).padding(bottom = 28.dp)
+        Modifier.fillMaxWidth()
+          .windowInsetsPadding(WindowInsets.navigationBars)
+          .imePadding()
+          .verticalScroll(rememberScrollState())
+          .padding(horizontal = 24.dp)
+          .padding(bottom = 28.dp)
     ) {
-      Text(text = "Connect account", style = MaterialTheme.typography.headlineSmall)
-      Spacer(modifier = Modifier.height(12.dp))
-
-      SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-        AddSourceTab.entries.forEachIndexed { index, tab ->
-          SegmentedButton(
-            selected = activeTab == tab,
-            onClick = { activeTab = tab },
-            shape = SegmentedButtonDefaults.itemShape(index = index, count = AddSourceTab.entries.size),
-            modifier = Modifier.testTag("add_tab_${tab.name.lowercase()}"),
+      Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        if (page != ConnectPage.CHOOSER) {
+          IconButton(
+            onClick = { page = ConnectPage.CHOOSER },
+            modifier = Modifier.testTag("connect_back"),
           ) {
-            Text(tab.label)
+            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+          }
+        }
+        Text(
+          text = page.title,
+          style = MaterialTheme.typography.headlineSmall,
+          modifier = Modifier.weight(1f),
+        )
+        if (page != ConnectPage.CHOOSER) {
+          IconButton(onClick = onDismiss, modifier = Modifier.testTag("connect_close")) {
+            Icon(Icons.Rounded.Close, contentDescription = "Close")
           }
         }
       }
+      Spacer(modifier = Modifier.height(12.dp))
 
-      Spacer(modifier = Modifier.height(16.dp))
-
-      when (activeTab) {
-        AddSourceTab.PLAID -> {
-          PlaidConnectContent(
-            isPlaidConfigured = isPlaidConfigured,
-            isSyncing = isSyncing,
-            onLaunchPlaidLink = { focus ->
+      when (page) {
+        ConnectPage.CHOOSER -> {
+          Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            ConnectChoiceButton(
+              icon = Icons.Rounded.AccountBalance,
+              title = "Plaid",
+              subtitle = "Banks, cards and loans with live sync",
+              tag = "connect_choice_plaid",
+            ) {
+              // Match the old "Continue with Plaid" action: close this sheet and let Plaid Link
+              // take over the screen the way Plaid expects.
               onDismiss()
-              onLaunchPlaidLink(focus)
-            },
-          )
+              onLaunchPlaidLink(PlaidProductFocus.ALL)
+            }
+            ConnectChoiceButton(
+              icon = Icons.Rounded.Sync,
+              title = "SimpleFIN",
+              subtitle = "Credit unions, loan servicers and retirement accounts",
+              tag = "connect_choice_simplefin",
+            ) { page = ConnectPage.SIMPLEFIN }
+            ConnectChoiceButton(
+              icon = Icons.Rounded.Language,
+              title = "Manual",
+              subtitle = "Add a title, image and website, then capture the balance",
+              tag = "connect_choice_manual",
+            ) { page = ConnectPage.MANUAL_FORM }
+          }
         }
-        AddSourceTab.SIMPLEFIN -> {
-          SimpleFinConnectContent(
+        ConnectPage.SIMPLEFIN -> {
+          SimpleFinWebContent(
             isSyncing = isSyncing,
-            onConnectSimpleFin = { token ->
+            onToken = { token ->
               onConnectSimpleFin(token)
               onDismiss()
             },
           )
         }
-        AddSourceTab.MANUAL -> {
-          ManualInstitutionContent(onSaveAccount = onSaveManualAccount)
+        ConnectPage.MANUAL_FORM -> {
+          ManualAccountForm(onCreateAccount = onCreateManualAccount)
         }
       }
     }
@@ -182,40 +219,125 @@ fun AddAccountSheet(
 }
 
 @Composable
-private fun PlaidConnectContent(
-  isPlaidConfigured: Boolean,
-  isSyncing: Boolean,
-  onLaunchPlaidLink: (PlaidProductFocus) -> Unit,
+private fun ConnectChoiceButton(
+  icon: androidx.compose.ui.graphics.vector.ImageVector,
+  title: String,
+  subtitle: String,
+  tag: String,
+  onClick: () -> Unit,
 ) {
-  var selectedFocus by remember { mutableStateOf(PlaidProductFocus.ALL) }
+  Surface(
+    onClick = onClick,
+    shape = RoundedCornerShape(20.dp),
+    color = MaterialTheme.colorScheme.surfaceContainerLow,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+    modifier = Modifier.fillMaxWidth().testTag(tag),
+  ) {
+    Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+      Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+      Spacer(modifier = Modifier.width(14.dp))
+      Column(modifier = Modifier.weight(1f)) {
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text(
+          subtitle,
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun ManualAccountForm(
+  onCreateAccount: (
+    title: String,
+    category: AccountCategory,
+    imageUrl: String?,
+    websiteUrl: String,
+  ) -> Unit,
+) {
+  var title by remember { mutableStateOf("") }
+  var imageUrl by remember { mutableStateOf("") }
+  var website by remember { mutableStateOf("") }
+  var category by remember { mutableStateOf(AccountCategory.CHECKING) }
+
+  val normalizedWebsite = normalizeTypedUrl(website)
+  val brand = remember(title) { InstitutionCatalog.matchByInstitutionName(title) }
+  val previewImage =
+    imageUrl.trim().takeIf { it.isNotEmpty() } ?: institutionIconUrl(normalizedWebsite)
+  val canOpen = title.isNotBlank() && normalizedWebsite != null
+
+  fun openWebsite() {
+    val url = normalizedWebsite ?: return
+    onCreateAccount(
+      title.trim(),
+      category,
+      imageUrl.trim().takeIf { it.isNotEmpty() },
+      url,
+    )
+  }
 
   Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-    Surface(
-      shape = RoundedCornerShape(20.dp),
-      color = MaterialTheme.colorScheme.surfaceContainerLow,
-      modifier = Modifier.fillMaxWidth(),
-    ) {
-      Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          Icon(
-            imageVector = Icons.Rounded.AccountBalance,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-          )
-          Spacer(modifier = Modifier.width(10.dp))
-          Text(text = "Plaid Link Live Sync", style = MaterialTheme.typography.titleMedium)
-        }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+      InstitutionLogo(
+        institutionId = brand?.id ?: "custom",
+        institutionName = title.ifBlank { "Manual account" },
+        logoUrl = previewImage,
+        size = 56.dp,
+      )
+      Spacer(modifier = Modifier.width(14.dp))
+      Column(modifier = Modifier.weight(1f)) {
         Text(
-          text =
-            "Connect checking, credit unions (MSUFCU, Lake Trust), AAA U.S. Bank cards, Empower Retirement, and student loans or mortgages in real time.",
+          text = title.ifBlank { "New manual account" },
+          style = MaterialTheme.typography.titleLarge,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+          text = "Raven reads the balance from the website.",
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       }
     }
 
+    OutlinedTextField(
+      value = title,
+      onValueChange = { title = it },
+      label = { Text("Title") },
+      placeholder = { Text("e.g. Chase Sapphire or My local credit union") },
+      singleLine = true,
+      shape = RoundedCornerShape(16.dp),
+      modifier = Modifier.fillMaxWidth().testTag("manual_title_input"),
+    )
+    OutlinedTextField(
+      value = imageUrl,
+      onValueChange = { imageUrl = it },
+      label = { Text("Image URL (optional)") },
+      placeholder = { Text("https://example.com/logo.png") },
+      supportingText = { Text("Leave blank to use the website's icon.") },
+      singleLine = true,
+      shape = RoundedCornerShape(16.dp),
+      keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+      modifier = Modifier.fillMaxWidth().testTag("manual_image_input"),
+    )
+    OutlinedTextField(
+      value = website,
+      onValueChange = { website = it },
+      label = { Text("Website URL") },
+      placeholder = { Text("https://mybank.com/login") },
+      supportingText = { Text("Raven opens this site in its private in-app browser.") },
+      isError = website.isNotBlank() && normalizedWebsite == null,
+      singleLine = true,
+      shape = RoundedCornerShape(16.dp),
+      keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+      keyboardActions = KeyboardActions(onGo = { if (canOpen) openWebsite() }),
+      modifier = Modifier.fillMaxWidth().testTag("manual_website_input"),
+    )
+
     Text(
-      text = "Connection focus",
+      text = "Category",
       style = MaterialTheme.typography.labelLarge,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -223,342 +345,24 @@ private fun PlaidConnectContent(
       modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
       horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      PlaidProductFocus.entries.forEach { focus ->
+      AccountCategory.entries.forEach { option ->
         FilterChip(
-          selected = selectedFocus == focus,
-          onClick = { selectedFocus = focus },
-          label = { Text(focus.label) },
-        )
-      }
-    }
-
-    if (!isPlaidConfigured) {
-      Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier.fillMaxWidth(),
-      ) {
-        Text(
-          text =
-            "Set PLAID_CLIENT_ID and PLAID_SECRET in the AI Studio Secrets panel to activate live Plaid Link.",
-          style = MaterialTheme.typography.bodyMedium,
-          color = MaterialTheme.colorScheme.onSurface,
-          modifier = Modifier.padding(14.dp),
+          selected = category == option,
+          onClick = { category = option },
+          label = { Text(option.displayName) },
         )
       }
     }
 
     Button(
-      onClick = { onLaunchPlaidLink(selectedFocus) },
-      enabled = !isSyncing,
+      onClick = { openWebsite() },
+      enabled = canOpen,
       shape = RoundedCornerShape(18.dp),
-      modifier = Modifier.fillMaxWidth().height(52.dp).testTag("launch_plaid_button"),
+      modifier = Modifier.fillMaxWidth().height(52.dp).testTag("manual_open_website_button"),
     ) {
-      Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(18.dp))
+      Icon(Icons.Rounded.Language, contentDescription = null, modifier = Modifier.size(18.dp))
       Spacer(modifier = Modifier.width(8.dp))
-      Text("Continue with Plaid")
-    }
-  }
-}
-
-@Composable
-private fun SimpleFinConnectContent(
-  isSyncing: Boolean,
-  onConnectSimpleFin: (String) -> Unit,
-) {
-  var setupToken by remember { mutableStateOf("") }
-
-  Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-    Surface(
-      shape = RoundedCornerShape(20.dp),
-      color = MaterialTheme.colorScheme.surfaceContainerLow,
-      modifier = Modifier.fillMaxWidth(),
-    ) {
-      Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          Icon(
-            imageVector = Icons.Rounded.Sync,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-          )
-          Spacer(modifier = Modifier.width(10.dp))
-          Text(
-            text = "SimpleFIN Bridge (MX Fallback)",
-            style = MaterialTheme.typography.titleMedium,
-          )
-        }
-        Text(
-          text =
-            "Reputable MX-powered open-banking bridge for institutions Plaid doesn't support—including Aidvantage, UAS, Lake Trust, Onity Mortgage, MSUFCU, and Empower.",
-          style = MaterialTheme.typography.bodyMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      }
-    }
-
-    OutlinedTextField(
-      value = setupToken,
-      onValueChange = { setupToken = it },
-      label = { Text("SimpleFIN Setup Token") },
-      placeholder = { Text("Paste Base64 claim token from bridge.simplefin.org") },
-      minLines = 2,
-      maxLines = 4,
-      shape = RoundedCornerShape(16.dp),
-      modifier = Modifier.fillMaxWidth().testTag("simplefin_token_input"),
-    )
-
-    Button(
-      onClick = { onConnectSimpleFin(setupToken) },
-      enabled = !isSyncing && setupToken.isNotBlank(),
-      shape = RoundedCornerShape(18.dp),
-      modifier = Modifier.fillMaxWidth().height(52.dp).testTag("connect_simplefin_button"),
-    ) {
-      Text("Connect via SimpleFIN")
-    }
-  }
-}
-
-@Composable
-private fun ManualInstitutionContent(
-  onSaveAccount: (
-    institutionId: String,
-    institutionName: String,
-    accountLabel: String,
-    category: AccountCategory,
-    balanceCents: Long,
-  ) -> Unit,
-) {
-  var selectedBrand by remember { mutableStateOf<InstitutionBrand?>(null) }
-  var selectedCategoryFilter by remember { mutableStateOf<AccountCategory?>(null) }
-  var searchQuery by remember { mutableStateOf("") }
-
-  var customName by remember { mutableStateOf("") }
-  var accountLabel by remember { mutableStateOf("") }
-  var chosenCategory by remember { mutableStateOf(AccountCategory.CHECKING) }
-  var balanceInput by remember { mutableStateOf("") }
-  var isCustomMode by remember { mutableStateOf(false) }
-
-  if (selectedBrand == null && !isCustomMode) {
-    OutlinedTextField(
-      value = searchQuery,
-      onValueChange = { searchQuery = it },
-      placeholder = { Text("Search MSUFCU, Aidvantage, Onity, Empower...") },
-      leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-      singleLine = true,
-      shape = RoundedCornerShape(18.dp),
-      modifier = Modifier.fillMaxWidth().testTag("institution_search_input"),
-    )
-    Spacer(modifier = Modifier.height(10.dp))
-
-    Row(
-      modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-      FilterChip(
-        selected = selectedCategoryFilter == null,
-        onClick = { selectedCategoryFilter = null },
-        label = { Text("All") },
-      )
-      AccountCategory.entries.forEach { category ->
-        FilterChip(
-          selected = selectedCategoryFilter == category,
-          onClick = { selectedCategoryFilter = category },
-          label = { Text(category.displayName) },
-        )
-      }
-    }
-    Spacer(modifier = Modifier.height(10.dp))
-
-    val filtered =
-      remember(searchQuery, selectedCategoryFilter) {
-        InstitutionCatalog.institutions.filter { brand ->
-          val matchesCat =
-            selectedCategoryFilter == null || brand.defaultCategory == selectedCategoryFilter
-          val matchesQuery =
-            searchQuery.isBlank() ||
-              brand.name.contains(searchQuery, ignoreCase = true) ||
-              brand.aliases.any { it.contains(searchQuery, ignoreCase = true) }
-          matchesCat && matchesQuery
-        }
-      }
-
-    LazyColumn(
-      modifier = Modifier.fillMaxWidth().height(300.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-      item {
-        Surface(
-          shape = RoundedCornerShape(18.dp),
-          color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
-          modifier =
-            Modifier.fillMaxWidth()
-              .clickable {
-                isCustomMode = true
-                customName = searchQuery.trim()
-                chosenCategory = selectedCategoryFilter ?: AccountCategory.CHECKING
-              }
-              .testTag("custom_institution_option"),
-        ) {
-          Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Icon(
-              imageVector = Icons.Rounded.Add,
-              contentDescription = null,
-              tint = MaterialTheme.colorScheme.onSecondaryContainer,
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-            Column {
-              Text(
-                text = "Custom institution",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
-              )
-              Text(
-                text = "Any bank, credit union, card, loan, or 401(k)",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
-              )
-            }
-          }
-        }
-      }
-
-      items(filtered, key = { it.id }) { brand ->
-        Surface(
-          shape = RoundedCornerShape(18.dp),
-          color = MaterialTheme.colorScheme.surfaceContainerLow,
-          modifier =
-            Modifier.fillMaxWidth()
-              .clickable {
-                selectedBrand = brand
-                chosenCategory = brand.defaultCategory
-              }
-              .testTag("institution_option_${brand.id}"),
-        ) {
-          Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            InstitutionLogo(
-              institutionId = brand.id,
-              institutionName = brand.name,
-              size = 40.dp,
-            )
-            Spacer(modifier = Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f)) {
-              Text(text = brand.name, style = MaterialTheme.typography.titleMedium)
-              Text(
-                text = brand.defaultCategory.displayName,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-            }
-          }
-        }
-      }
-    }
-  } else {
-    val activeName = if (isCustomMode) customName else selectedBrand?.name.orEmpty()
-    val activeId = if (isCustomMode) "custom" else selectedBrand?.id ?: "custom"
-
-    Row(verticalAlignment = Alignment.CenterVertically) {
-      InstitutionLogo(
-        institutionId = activeId,
-        institutionName = activeName.ifEmpty { "Custom" },
-        size = 46.dp,
-      )
-      Spacer(modifier = Modifier.width(14.dp))
-      Column(modifier = Modifier.weight(1f)) {
-        Text(
-          text = activeName.ifEmpty { "Custom institution" },
-          style = MaterialTheme.typography.titleLarge,
-        )
-        TextButton(
-          onClick = {
-            selectedBrand = null
-            isCustomMode = false
-          },
-          modifier = Modifier.padding(0.dp),
-        ) {
-          Text("Change institution")
-        }
-      }
-    }
-
-    Spacer(modifier = Modifier.height(10.dp))
-
-    if (isCustomMode) {
-      OutlinedTextField(
-        value = customName,
-        onValueChange = { customName = it },
-        label = { Text("Institution name") },
-        singleLine = true,
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier.fillMaxWidth().testTag("custom_name_input"),
-      )
-      Spacer(modifier = Modifier.height(10.dp))
-    }
-
-    OutlinedTextField(
-      value = balanceInput,
-      onValueChange = { input ->
-        if (input.matches(Regex("^\\d*\\.?\\d{0,2}$"))) {
-          balanceInput = input
-        }
-      },
-      label = {
-        Text(
-          if (chosenCategory.isLiability) "Current balance owed (USD)" else "Current balance (USD)"
-        )
-      },
-      prefix = { Text("$") },
-      keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-      singleLine = true,
-      shape = RoundedCornerShape(16.dp),
-      modifier = Modifier.fillMaxWidth().testTag("balance_input"),
-    )
-    Spacer(modifier = Modifier.height(10.dp))
-
-    OutlinedTextField(
-      value = accountLabel,
-      onValueChange = { accountLabel = it },
-      label = { Text("Account nickname (optional)") },
-      placeholder = { Text("e.g. AAA Daily Advantage, 401(k)") },
-      singleLine = true,
-      shape = RoundedCornerShape(16.dp),
-      modifier = Modifier.fillMaxWidth().testTag("account_label_input"),
-    )
-    Spacer(modifier = Modifier.height(12.dp))
-
-    Row(
-      modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-      AccountCategory.entries.forEach { category ->
-        FilterChip(
-          selected = chosenCategory == category,
-          onClick = { chosenCategory = category },
-          label = { Text(category.displayName) },
-        )
-      }
-    }
-    Spacer(modifier = Modifier.height(18.dp))
-
-    val parsedCents = parseDollarsToCents(balanceInput)
-    val canSave = activeName.isNotBlank() && parsedCents != null
-    Button(
-      onClick = {
-        if (canSave && parsedCents != null) {
-          onSaveAccount(activeId, activeName, accountLabel, chosenCategory, parsedCents)
-        }
-      },
-      enabled = canSave,
-      shape = RoundedCornerShape(18.dp),
-      modifier = Modifier.fillMaxWidth().height(52.dp).testTag("save_account_button"),
-    ) {
-      Text("Save account")
+      Text("Open website")
     }
   }
 }
@@ -577,8 +381,24 @@ fun EditAccountSheet(
     balanceCents: Long,
   ) -> Unit,
   onHide: (String) -> Unit,
+  onSaveManualSettings: (
+    accountId: String,
+    websiteUrl: String?,
+    paymentDayOfMonth: Int?,
+    resetBalanceLocation: Boolean,
+  ) -> Unit = { _, _, _, _ -> },
+  onOpenWebsite: (String) -> Unit = {},
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  val isManual = account.provider == SyncProvider.MANUAL
+  val context = LocalContext.current
+  var websiteInput by remember(account.id) { mutableStateOf(account.manualSourceUrl.orEmpty()) }
+  var paymentDayInput by remember(account.id) {
+    mutableStateOf(account.paymentDayOfMonth?.toString().orEmpty())
+  }
+  var resetLocation by remember(account.id) { mutableStateOf(false) }
+  val notificationPermission =
+    rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
   var nameInput by remember(account.id) { mutableStateOf(account.institutionName) }
   var labelInput by remember(account.id) { mutableStateOf(account.accountLabel) }
   var category by remember(account.id) { mutableStateOf(account.category) }
@@ -593,7 +413,12 @@ fun EditAccountSheet(
   ) {
     Column(
       modifier =
-        Modifier.fillMaxWidth().imePadding().padding(horizontal = 24.dp).padding(bottom = 28.dp)
+        Modifier.fillMaxWidth()
+          .windowInsetsPadding(WindowInsets.navigationBars)
+          .imePadding()
+          .verticalScroll(rememberScrollState())
+          .padding(horizontal = 24.dp)
+          .padding(bottom = 28.dp)
     ) {
       Row(verticalAlignment = Alignment.CenterVertically) {
         InstitutionLogo(
@@ -680,14 +505,88 @@ fun EditAccountSheet(
       }
       Spacer(modifier = Modifier.height(18.dp))
 
+      if (isManual) {
+        Text(
+          text = "Website balance",
+          style = MaterialTheme.typography.titleMedium,
+          fontWeight = FontWeight.SemiBold,
+          color = MaterialTheme.colorScheme.primary,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        OutlinedTextField(
+          value = websiteInput,
+          onValueChange = { websiteInput = it },
+          label = { Text("Website") },
+          placeholder = { Text("https://mybank.com") },
+          singleLine = true,
+          shape = RoundedCornerShape(16.dp),
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+          modifier = Modifier.fillMaxWidth().testTag("manual_website_input"),
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        OutlinedTextField(
+          value = paymentDayInput,
+          onValueChange = { input ->
+            if (input.isEmpty() || (input.length <= 2 && input.all { it.isDigit() })) {
+              paymentDayInput = input
+            }
+          },
+          label = { Text("Payment day (1-31)") },
+          supportingText = { Text("Raven reminds you that morning to open the website and update.") },
+          isError = paymentDayInput.isNotEmpty() && paymentDayInput.toIntOrNull() !in 1..31,
+          singleLine = true,
+          shape = RoundedCornerShape(16.dp),
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+          modifier = Modifier.fillMaxWidth().testTag("manual_payment_day_input"),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Text(
+            text =
+              if (account.balanceLocator == null) "Balance location not set. Use the wand in the browser."
+              else "Balance location saved",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+          )
+          if (account.balanceLocator != null) {
+            TextButton(onClick = { resetLocation = !resetLocation }) {
+              Text(if (resetLocation) "Keep" else "Forget")
+            }
+          }
+        }
+        OutlinedButton(
+          onClick = { onOpenWebsite(account.id) },
+          shape = RoundedCornerShape(18.dp),
+          modifier = Modifier.fillMaxWidth().testTag("manual_open_website"),
+        ) {
+          Icon(Icons.Rounded.Language, contentDescription = null, modifier = Modifier.size(18.dp))
+          Spacer(modifier = Modifier.width(8.dp))
+          Text("Open website")
+        }
+        Spacer(modifier = Modifier.height(18.dp))
+      }
+
       val parsed = parseDollarsToCents(balanceInput)
       Button(
         onClick = {
           if (parsed != null) {
+            if (isManual) {
+              val day = paymentDayInput.toIntOrNull()?.takeIf { it in 1..31 }
+              if (
+                day != null &&
+                  Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                  !PaymentReminders.canPostNotifications(context)
+              ) {
+                notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+              }
+              onSaveManualSettings(account.id, websiteInput, day, resetLocation)
+            }
             onUpdate(account.id, nameInput, labelInput, category, parsed)
           }
         },
-        enabled = parsed != null,
+        enabled =
+          parsed != null &&
+            (!isManual || paymentDayInput.isEmpty() || paymentDayInput.toIntOrNull() in 1..31),
         shape = RoundedCornerShape(18.dp),
         modifier = Modifier.fillMaxWidth().height(52.dp).testTag("update_account_button"),
       ) {
@@ -708,6 +607,7 @@ fun SettingsSheet(
   linkedApps: Map<String, String>,
   onChooseLinkedApp: (accountId: String, accountName: String) -> Unit,
   onRenameAccount: (accountId: String, newName: String) -> Unit,
+  onOpenAccountSettings: (AccountItem) -> Unit,
   onSetAccountHidden: (accountId: String, hidden: Boolean) -> Unit,
   onDismiss: () -> Unit,
   onPickLocalFolder: () -> Unit,
@@ -841,7 +741,12 @@ fun SettingsSheet(
                   Box(
                     modifier =
                       Modifier.clip(CircleShape)
-                        .clickable { onChooseLinkedApp(account.id, displayName) }
+                        .clickable {
+                          // Manual accounts have no linked app; their icon opens account settings
+                          // (website, payment-day reminder, balance location).
+                          if (account.provider == SyncProvider.MANUAL) onOpenAccountSettings(account)
+                          else onChooseLinkedApp(account.id, displayName)
+                        }
                         .testTag("settings_account_icon_${account.id}")
                   ) {
                     InstitutionLogo(
@@ -851,7 +756,9 @@ fun SettingsSheet(
                       logoBase64 = account.logoBase64,
                       logoUrl = account.logoUrl,
                       linkedPackageName = linkedPackage,
-                      accessibilityLabel = "Choose app for $displayName",
+                      accessibilityLabel =
+                        if (account.provider == SyncProvider.MANUAL) "Settings for $displayName"
+                        else "Choose app for $displayName",
                     )
                   }
                   Spacer(modifier = Modifier.width(12.dp))
