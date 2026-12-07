@@ -334,7 +334,7 @@ fun institutionIconUrl(domainOrUrl: String?): String? {
       .trim()
       .lowercase(Locale.US)
   if (host.isEmpty() || !host.contains('.')) return null
-  return "https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://$host&size=128"
+  return "https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://$host&size=256"
 }
 
 fun formatCurrencyCents(

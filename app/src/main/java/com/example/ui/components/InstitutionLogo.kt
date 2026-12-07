@@ -160,21 +160,25 @@ fun InstitutionLogo(
         modifier = Modifier.fillMaxSize(0.86f),
       )
     } else {
-      FallbackInstitutionVector(
-        institutionId = institutionId,
-        shortCode = shortCode,
-        bgColor = bgColor,
-        fgColor = fgColor,
-      )
+      if (!remoteLoaded) {
+        FallbackInstitutionVector(
+          institutionId = institutionId,
+          shortCode = shortCode,
+          bgColor = bgColor,
+          fgColor = fgColor,
+        )
+      }
       if (resolvedUrl != null) {
         AsyncImage(
           model = ImageRequest.Builder(context).data(resolvedUrl).crossfade(true).build(),
           contentDescription = null,
-          contentScale = ContentScale.Crop,
+          // Fit inside the circle instead of cropping: keeps wordmarks and card logos intact and
+          // avoids the hard, jagged edges that come from scaling square favicons up to fill it.
+          contentScale = ContentScale.Fit,
           filterQuality = FilterQuality.High,
           onSuccess = { remoteLoaded = true },
           onError = { remoteLoaded = false },
-          modifier = Modifier.fillMaxSize(),
+          modifier = Modifier.fillMaxSize(0.8f),
         )
       }
     }

@@ -132,11 +132,11 @@ class RavenLogicTest {
   @Test
   fun `institutionIconUrl normalizes domains and homepage URLs`() {
     assertEquals(
-      "https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://www.msufcu.org&size=128",
+      "https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://www.msufcu.org&size=256",
       institutionIconUrl("https://www.msufcu.org/personal/checking"),
     )
     assertEquals(
-      "https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://empower.com&size=128",
+      "https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://empower.com&size=256",
       institutionIconUrl("empower.com"),
     )
     assertNull(institutionIconUrl("   "))

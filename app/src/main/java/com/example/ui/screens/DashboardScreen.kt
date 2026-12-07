@@ -5,7 +5,6 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -350,7 +349,7 @@ fun DashboardScreen(
   }
 
   if (showSettingsSheet) {
-    SettingsSheet(
+    SettingsScreen(
       accounts = uiState.accounts,
       syncMetadata = uiState.syncMetadata,
       liveConnectionCount = uiState.connections.size,
@@ -452,7 +451,6 @@ private fun SummaryTypeCard(
   Surface(
     shape = shape,
     color = MaterialTheme.colorScheme.surfaceContainerLow,
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
     modifier =
       modifier
         .clip(shape)
@@ -589,7 +587,6 @@ private fun CategoryGroupSection(
       Surface(
         shape = RoundedCornerShape(22.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
         modifier = Modifier.fillMaxWidth(),
       ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -713,7 +710,6 @@ private fun CategoryEmptyCard(
   Surface(
     shape = RoundedCornerShape(24.dp),
     color = MaterialTheme.colorScheme.surfaceContainerLow,
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
     modifier = Modifier.fillMaxWidth(),
   ) {
     Column(
@@ -795,7 +791,6 @@ private fun CapsulePagerBottomNav(
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         shadowElevation = 3.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
         modifier = Modifier.weight(1f).testTag("bottom_capsule_nav"),
       ) {
         BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(4.dp)) {

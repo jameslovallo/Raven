@@ -45,7 +45,7 @@ class ExampleRobolectricTest {
           connectionId = "plaid_item_1",
           externalAccountId = "ext_1",
           logoBase64 = "iVBORw0KGgoAAAANSUhEUg==",
-          logoUrl = "https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://msufcu.org&size=128",
+          logoUrl = "https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://msufcu.org&size=256",
         ),
         AccountItem(
           id = "2",

@@ -2,12 +2,12 @@ package com.example.ui.screens
 
 import android.Manifest
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
 import com.example.reminders.PaymentReminders
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -19,12 +19,14 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -32,6 +34,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.input.pointer.pointerInput
 import com.example.ui.components.AppInfo
 import com.example.ui.browser.SimpleFinWebContent
 import com.example.ui.browser.normalizeTypedUrl
@@ -75,9 +78,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -230,7 +236,6 @@ private fun ConnectChoiceButton(
     onClick = onClick,
     shape = RoundedCornerShape(20.dp),
     color = MaterialTheme.colorScheme.surfaceContainerLow,
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
     modifier = Modifier.fillMaxWidth().testTag(tag),
   ) {
     Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -598,7 +603,7 @@ fun EditAccountSheet(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsSheet(
+fun SettingsScreen(
   accounts: List<AccountItem>,
   syncMetadata: SyncMetadata,
   liveConnectionCount: Int,
@@ -616,7 +621,6 @@ fun SettingsSheet(
   onPullLocal: (String) -> Unit,
   onDriveSync: (PendingDriveAction, String) -> Unit,
 ) {
-  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   var passphrase by remember(savedPassphraseHint) { mutableStateOf(savedPassphraseHint) }
   var showPassphrase by remember { mutableStateOf(false) }
   val sortedAccounts =
@@ -639,47 +643,63 @@ fun SettingsSheet(
     )
   }
 
-  ModalBottomSheet(
-    onDismissRequest = onDismiss,
-    sheetState = sheetState,
-    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-  ) {
+  BackHandler(onBack = onDismiss)
+
+  Scaffold(
+    // Settings renders full screen over the dashboard, so consume touches to keep them from
+    // reaching the controls underneath.
+    modifier =
+      Modifier.fillMaxSize().pointerInput(Unit) {
+        awaitPointerEventScope {
+          while (true) {
+            awaitPointerEvent().changes.forEach { it.consume() }
+          }
+        }
+      },
+    containerColor = MaterialTheme.colorScheme.background,
+    contentWindowInsets = WindowInsets.safeDrawing,
+    topBar = {
+      TopAppBar(
+        title = {
+          Text(
+            text = "Settings",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold,
+          )
+        },
+        navigationIcon = {
+          IconButton(onClick = onDismiss, modifier = Modifier.testTag("settings_back")) {
+            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+          }
+        },
+        actions = {
+          Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            modifier = Modifier.padding(end = 12.dp),
+          ) {
+            Text(
+              text = "v${BuildConfig.APP_VERSION_NAME}",
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.onSecondaryContainer,
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            )
+          }
+        },
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+      )
+    },
+  ) { innerPadding ->
     Column(
       modifier =
-        Modifier.fillMaxWidth()
+        Modifier.fillMaxSize()
+          .padding(innerPadding)
           .verticalScroll(rememberScrollState())
           .imePadding()
-          .windowInsetsPadding(WindowInsets.navigationBars)
-          .padding(horizontal = 24.dp)
-          .padding(bottom = 28.dp),
-      verticalArrangement = Arrangement.spacedBy(18.dp),
+          .padding(horizontal = 20.dp)
+          .padding(top = 10.dp, bottom = 36.dp),
+      verticalArrangement = Arrangement.spacedBy(28.dp),
     ) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Column {
-          Text(text = "Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-          Text(
-            text = "Accounts & encrypted backup",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
-        Surface(
-          shape = RoundedCornerShape(12.dp),
-          color = MaterialTheme.colorScheme.secondaryContainer,
-        ) {
-          Text(
-            text = "v${BuildConfig.APP_VERSION_NAME}",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSecondaryContainer,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-          )
-        }
-      }
-
       AnimatedVisibility(visible = isSyncing) {
         Row(
           verticalAlignment = Alignment.CenterVertically,
@@ -696,10 +716,10 @@ fun SettingsSheet(
 
       // SECTION 1: Accounts. One list: tap the icon to pick an app, tap the name to rename, and use
       // the eye button to show or hide the account on the overview.
-      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
           text = "Accounts",
-          style = MaterialTheme.typography.titleMedium,
+          style = MaterialTheme.typography.titleSmall,
           fontWeight = FontWeight.SemiBold,
           color = MaterialTheme.colorScheme.primary,
         )
@@ -708,15 +728,28 @@ fun SettingsSheet(
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        Text(
+          text =
+            buildString {
+              append(sortedAccounts.size)
+              append(if (sortedAccounts.size == 1) " account" else " accounts")
+              if (liveConnectionCount > 0) {
+                append(" · ")
+                append(liveConnectionCount)
+                append(if (liveConnectionCount == 1) " live connection" else " live connections")
+              }
+            },
+          style = MaterialTheme.typography.labelMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         Surface(
-          shape = RoundedCornerShape(22.dp),
+          shape = RoundedCornerShape(24.dp),
           color = MaterialTheme.colorScheme.surfaceContainerLow,
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
           modifier = Modifier.fillMaxWidth(),
         ) {
           if (sortedAccounts.isEmpty()) {
             Box(
-              modifier = Modifier.fillMaxWidth().padding(24.dp),
+              modifier = Modifier.fillMaxWidth().padding(28.dp),
               contentAlignment = Alignment.Center,
             ) {
               Text(
@@ -733,7 +766,7 @@ fun SettingsSheet(
                 Row(
                   modifier =
                     Modifier.fillMaxWidth()
-                      .padding(horizontal = 16.dp, vertical = 8.dp)
+                      .padding(horizontal = 16.dp, vertical = 12.dp)
                       .alpha(if (account.isHidden) 0.55f else 1f)
                       .testTag("settings_account_row_${account.id}"),
                   verticalAlignment = Alignment.CenterVertically,
@@ -752,7 +785,7 @@ fun SettingsSheet(
                     InstitutionLogo(
                       institutionId = account.institutionId,
                       institutionName = account.institutionName,
-                      size = 40.dp,
+                      size = 42.dp,
                       logoBase64 = account.logoBase64,
                       logoUrl = account.logoUrl,
                       linkedPackageName = linkedPackage,
@@ -761,13 +794,13 @@ fun SettingsSheet(
                         else "Choose app for $displayName",
                     )
                   }
-                  Spacer(modifier = Modifier.width(12.dp))
+                  Spacer(modifier = Modifier.width(14.dp))
                   Column(
                     modifier =
                       Modifier.weight(1f)
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(10.dp))
                         .clickable { renamingAccount = account }
-                        .padding(vertical = 4.dp)
+                        .padding(vertical = 2.dp)
                         .testTag("settings_account_name_${account.id}")
                   ) {
                     Text(
@@ -806,7 +839,7 @@ fun SettingsSheet(
                 if (index < sortedAccounts.lastIndex) {
                   HorizontalDivider(
                     modifier = Modifier.padding(horizontal = 16.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
                   )
                 }
               }
@@ -816,12 +849,17 @@ fun SettingsSheet(
       }
 
       // SECTION 2: Encrypted Backup & Sync
-      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
-          text = "Encrypted Backup & Sync",
-          style = MaterialTheme.typography.titleMedium,
+          text = "Encrypted backup & sync",
+          style = MaterialTheme.typography.titleSmall,
           fontWeight = FontWeight.SemiBold,
           color = MaterialTheme.colorScheme.primary,
+        )
+        Text(
+          text = "Encrypt your accounts and connection tokens before syncing them to a folder or Google Drive.",
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
         OutlinedTextField(
@@ -852,7 +890,6 @@ fun SettingsSheet(
         Surface(
           shape = RoundedCornerShape(22.dp),
           color = MaterialTheme.colorScheme.surfaceContainerLow,
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
           modifier = Modifier.fillMaxWidth(),
         ) {
           Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -909,7 +946,6 @@ fun SettingsSheet(
         Surface(
           shape = RoundedCornerShape(22.dp),
           color = MaterialTheme.colorScheme.surfaceContainerLow,
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
           modifier = Modifier.fillMaxWidth(),
         ) {
           Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
