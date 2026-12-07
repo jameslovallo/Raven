@@ -193,7 +193,8 @@ class BrowserHelpersTest {
     assertEquals(aidvantageUrl, createdUrl)
     composeTestRule.onNodeWithTag("browser_url_bar").assertIsDisplayed()
     composeTestRule.onNodeWithTag("manual_browser_webview").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("browser_close").assertIsDisplayed().assertTextContains("Close")
+    composeTestRule.onNodeWithTag("browser_close").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("browser_magic_wand").assertIsDisplayed()
 
     composeTestRule.onNodeWithTag("browser_close").performClick()
     composeTestRule.waitForIdle()

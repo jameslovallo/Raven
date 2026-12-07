@@ -2,27 +2,34 @@ package com.example
 
 import android.app.Activity
 import android.app.Application
+import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 
 private const val PLAID_LINK_ACTIVITY = "com.plaid.internal.link.LinkActivity"
 
 /**
  * Plaid Link is full-screen and edge-to-edge, and its activity does not inset its own content, so
- * on Android 15+ the Link toolbar draws under the status bar. Add the system-bar inset to Link's
- * decor view without touching any other activity.
+ * on Android 15+ the Link toolbar draws under the status bar. Keep its status bar transparent and
+ * add the system-bar inset to Link's decor view without touching any other activity.
  */
 class RavenApplication : Application() {
   override fun onCreate() {
     super.onCreate()
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
     registerActivityLifecycleCallbacks(
       object : ActivityLifecycleCallbacks {
         override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
           if (activity.javaClass.name != PLAID_LINK_ACTIVITY) return
-          val decor = activity.window.decorView
+          val window = activity.window
+          window.statusBarColor = Color.TRANSPARENT
+          WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars =
+            false
+
+          if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
+          val decor = window.decorView
           decor.setOnApplyWindowInsetsListener { view, insets ->
             val bars =
               insets.getInsets(

@@ -127,7 +127,7 @@ private fun SummaryTypeCard(
           imageVector = section.icon(),
           contentDescription = null,
           tint = MaterialTheme.colorScheme.onSurfaceVariant,
-          modifier = Modifier.size(24.dp),
+          modifier = Modifier.size(20.dp),
         )
         Text(
           text = section.shortDisplayName,

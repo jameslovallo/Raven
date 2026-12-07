@@ -131,19 +131,21 @@ fun InstitutionLogo(
     }
 
   val localAssetFile =
-    remember(logoAssetName) {
-      com.example.data.sync.InstitutionAssetStore.resolveAssetFile(context, logoAssetName)
-    }
-  val resolvedModel: Any? =
-    remember(overrideImageModel, localAssetFile, logoUrl, brand?.domain, institutionName) {
-      overrideImageModel
-        ?: localAssetFile
-        ?: logoUrl?.takeIf { it.isNotBlank() }
+    com.example.data.sync.InstitutionAssetStore.resolveAssetFile(context, logoAssetName)
+  val customImageModel = overrideImageModel ?: localAssetFile
+  val remoteImageModel: Any? =
+    remember(logoUrl, brand?.domain, institutionName) {
+      logoUrl?.takeIf { it.isNotBlank() }
         ?: institutionIconUrl(brand?.domain)
         ?: institutionIconUrl(InstitutionCatalog.matchByInstitutionName(institutionName)?.domain)
     }
+  val resolvedModel = customImageModel ?: remoteImageModel
   var remoteLoaded by remember(resolvedModel) { mutableStateOf(false) }
-  val hasExternalImage = linkedAppBitmap != null || plaidBitmap != null || remoteLoaded
+  var customImageFailed by remember(customImageModel) { mutableStateOf(false) }
+  val showCustomImage = customImageModel != null && !customImageFailed
+  val hasExternalImage =
+    if (showCustomImage) remoteLoaded
+    else linkedAppBitmap != null || plaidBitmap != null || remoteLoaded
 
   Box(
     modifier =
@@ -158,7 +160,25 @@ fun InstitutionLogo(
         .semantics { contentDescription = accessibilityLabel },
     contentAlignment = Alignment.Center,
   ) {
-    if (linkedAppBitmap != null) {
+    if (showCustomImage) {
+      AsyncImage(
+        model =
+          ImageRequest.Builder(context)
+            .data(customImageModel)
+            .size(CoilSize.ORIGINAL)
+            .crossfade(true)
+            .build(),
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        filterQuality = FilterQuality.High,
+        onSuccess = { remoteLoaded = true },
+        onError = {
+          remoteLoaded = false
+          customImageFailed = true
+        },
+        modifier = Modifier.fillMaxSize(),
+      )
+    } else if (linkedAppBitmap != null) {
       Image(
         bitmap = linkedAppBitmap,
         contentDescription = null,
@@ -183,11 +203,11 @@ fun InstitutionLogo(
           fgColor = fgColor,
         )
       }
-      if (resolvedModel != null) {
+      if (remoteImageModel != null) {
         AsyncImage(
           model =
             ImageRequest.Builder(context)
-              .data(resolvedModel)
+              .data(remoteImageModel)
               .size(CoilSize.ORIGINAL)
               .crossfade(true)
               .build(),

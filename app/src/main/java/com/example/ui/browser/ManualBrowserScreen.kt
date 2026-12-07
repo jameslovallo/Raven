@@ -244,14 +244,12 @@ fun ManualBrowserScreen(
     )
 
     Column(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-      BrowserHeaderBar(
-        account = account,
-        onClose = onClose,
-      )
       BrowserToolbar(
+        account = account,
         canGoBack = canGoBack,
         canGoForward = canGoForward,
         wandArmed = wandArmed,
+        onClose = onClose,
         onBack = { webViewRef.instance?.goBack() },
         onForward = { webViewRef.instance?.goForward() },
         onReload = {
@@ -308,14 +306,14 @@ fun ManualBrowserScreen(
         text =
           when {
             loadError -> "Could not finish loading page. Tap Reload to try again."
-            wandArmed -> "Tap your balance on the page, or select and copy it."
+            wandArmed -> "Tap a balance on the page, or select and copy it."
             detected != null -> "Balance updated: ${formatCurrencyCents(detected)}"
             account != null && startUrl.isNullOrBlank() ->
-              "Enter the website for ${account.accountLabel.ifBlank { account.institutionName }}, log in, then tap Pick balance."
+              "Enter the website, sign in, then tap the wand to select your balance."
             account != null && locator == null ->
-              "Log in, then tap Pick balance and tap your balance."
-            account != null -> "Log in if needed — balance updates automatically when visible."
-            else -> "Log in to your account, then tap Pick balance and tap your balance."
+              "Sign in, tap the wand, then tap your balance."
+            account != null -> "Sign in if needed; your balance updates automatically."
+            else -> "Sign in, tap the wand, then tap your balance."
           },
         success = detected != null && !wandArmed && !loadError,
       )
