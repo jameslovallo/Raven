@@ -1,0 +1,468 @@
+package com.example.ui.browser
+
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.WebView
+import android.widget.FrameLayout
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.verticalScroll
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.data.manual.CurrencyParser
+import com.example.data.manual.EXPERIAN_REPORT_URL
+import com.example.data.manual.ExperianAccountDraft
+import com.example.data.manual.ExperianImportParser
+import com.example.data.manual.ExperianScanResult
+import com.example.data.model.AccountCategory
+import com.example.data.model.AccountItem
+import com.example.data.model.ReminderFrequency
+import com.example.ui.components.ReminderScheduleRow
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.abs
+
+private class ExperianWebViewRef {
+  var instance: WebView? = null
+}
+
+private data class ExperianAccountEditor(
+  val institutionName: String,
+  val category: AccountCategory,
+  val balanceInput: String,
+  val sourceReportedAtEpochMs: Long?,
+  val selected: Boolean,
+  val possibleDuplicate: Boolean,
+)
+
+@Composable
+fun ExperianImportScreen(
+  existingAccounts: List<AccountItem>,
+  onClose: () -> Unit,
+  onImport: (
+    accounts: List<ExperianAccountDraft>,
+    reminderDate: LocalDate?,
+    reminderFrequency: ReminderFrequency?,
+  ) -> Unit,
+) {
+  val lifecycleOwner = LocalLifecycleOwner.current
+  val webViewRef = remember { ExperianWebViewRef() }
+  var currentUrl by remember { mutableStateOf(EXPERIAN_REPORT_URL) }
+  var canGoBack by remember { mutableStateOf(false) }
+  var canGoForward by remember { mutableStateOf(false) }
+  var isLoading by remember { mutableStateOf(true) }
+  var isScanning by remember { mutableStateOf(false) }
+  var webViewGeneration by remember { mutableIntStateOf(0) }
+  var scanMessage by remember { mutableStateOf<String?>(null) }
+  var scanError by remember { mutableStateOf(false) }
+  var editors by remember { mutableStateOf<List<ExperianAccountEditor>>(emptyList()) }
+  var reminderDate by remember { mutableStateOf(LocalDate.now().plusDays(30)) }
+  var reminderFrequency by remember { mutableStateOf(ReminderFrequency.MONTHLY) }
+
+  DisposableEffect(lifecycleOwner) {
+    val observer =
+      LifecycleEventObserver { _, event ->
+        val webView = webViewRef.instance ?: return@LifecycleEventObserver
+        when (event) {
+          Lifecycle.Event.ON_PAUSE -> runCatching { webView.onPause() }
+          Lifecycle.Event.ON_RESUME ->
+            runCatching {
+              webView.onResume()
+              webView.invalidate()
+            }
+          else -> Unit
+        }
+      }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
+
+  fun scanReport() {
+    val webView = webViewRef.instance
+    val pageUrl = webView?.url
+    if (webView == null || !ExperianImportParser.isExperianReportUrl(pageUrl)) {
+      scanMessage = "Open your Experian credit report before scanning."
+      scanError = true
+      return
+    }
+    isScanning = true
+    scanError = false
+    scanMessage = "Scanning the visible report on this device…"
+    runCatching {
+      webView.evaluateJavascript(ExperianImportScripts.SCAN_REPORT) { encodedResult ->
+        isScanning = false
+        val result: ExperianScanResult = ExperianImportParser.parseJavascriptResult(encodedResult)
+        val found = result.accounts
+        if (result.error != null) {
+          scanMessage = result.error
+          scanError = true
+        } else {
+          editors =
+            found.map { draft ->
+              val duplicate = existingAccounts.any { account ->
+                account.category == draft.category &&
+                  normalizeInstitution(account.institutionName) ==
+                    normalizeInstitution(draft.institutionName)
+              }
+              ExperianAccountEditor(
+                institutionName = draft.institutionName,
+                category = draft.category,
+                balanceInput = String.format(Locale.US, "%.2f", draft.balanceCents / 100.0),
+                sourceReportedAtEpochMs = draft.sourceReportedAtEpochMs,
+                selected = !duplicate,
+                possibleDuplicate = duplicate,
+              )
+            }
+          scanMessage = "Found ${found.size} account${if (found.size == 1) "" else "s"}. Review before adding."
+          scanError = false
+        }
+      }
+    }.onFailure {
+      isScanning = false
+      scanMessage = "Could not scan this page. Try again after the report finishes loading."
+      scanError = true
+    }
+  }
+
+  val canScan = !isLoading && !isScanning && ExperianImportParser.isExperianReportUrl(currentUrl)
+  val validSelectedCount =
+    editors.count { editor ->
+      editor.selected &&
+        editor.institutionName.isNotBlank() &&
+        parseImportBalance(editor.balanceInput) != null
+    }
+
+  BackHandler {
+    val webView = webViewRef.instance
+    if (webView?.canGoBack() == true) webView.goBack() else onClose()
+  }
+
+  Column(
+    modifier =
+      Modifier.fillMaxSize()
+        .background(MaterialTheme.colorScheme.surface)
+        .windowInsetsPadding(WindowInsets.safeDrawing)
+        .padding(horizontal = 16.dp),
+  ) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+      Text(
+        text = "Import from Experian",
+        style = MaterialTheme.typography.titleLarge,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.weight(1f),
+      )
+      IconButton(onClick = onClose, modifier = Modifier.testTag("experian_import_close")) {
+        Icon(Icons.Rounded.Close, contentDescription = "Close import")
+      }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+      IconButton(onClick = { webViewRef.instance?.goBack() }, enabled = canGoBack) {
+        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+      }
+      IconButton(onClick = { webViewRef.instance?.goForward() }, enabled = canGoForward) {
+        Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "Forward")
+      }
+      IconButton(onClick = { webViewRef.instance?.reload() }) {
+        Icon(Icons.Rounded.Refresh, contentDescription = "Reload")
+      }
+      Text(
+        text = "Experian secure browser",
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f).padding(start = 4.dp),
+      )
+    }
+    Text(
+      text = "Sign in to Experian and open your credit report. Raven scans only when you tap Scan; report data stays on this device.",
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      modifier = Modifier.padding(vertical = 6.dp),
+    )
+    if (isLoading) {
+      LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+    }
+
+    key(webViewGeneration) {
+      AndroidView(
+        modifier =
+          Modifier.fillMaxWidth()
+            .weight(if (editors.isEmpty()) 1f else 0.55f)
+            .testTag("experian_import_webview"),
+        factory = { ctx ->
+          val container =
+            FrameLayout(ctx).apply {
+              layoutParams =
+                ViewGroup.LayoutParams(
+                  ViewGroup.LayoutParams.MATCH_PARENT,
+                  ViewGroup.LayoutParams.MATCH_PARENT,
+                )
+              setBackgroundColor(android.graphics.Color.WHITE)
+            }
+          val webView = createSecureWebView(ctx)
+          webView.webChromeClient =
+            createSecureWebChromeClient { progress ->
+              isLoading = progress < 100
+              if (progress >= 100) {
+                canGoBack = webViewRef.instance?.canGoBack() == true
+                canGoForward = webViewRef.instance?.canGoForward() == true
+              }
+            }
+          webView.webViewClient =
+            SecureWebViewClient(
+              onPageStarted = { url ->
+                currentUrl = url
+                isLoading = true
+                scanMessage = null
+              },
+              onPageFinished = { view, url ->
+                currentUrl = url
+                isLoading = false
+                canGoBack = view.canGoBack()
+                canGoForward = view.canGoForward()
+              },
+              onPageError = { view ->
+                isLoading = false
+                canGoBack = view.canGoBack()
+                canGoForward = view.canGoForward()
+                scanMessage = "The page could not finish loading. Check your connection and reload."
+                scanError = true
+              },
+              onRenderProcessGone = {
+                webViewRef.instance = null
+                isLoading = false
+                webViewGeneration++
+              },
+            )
+          webViewRef.instance = webView
+          webView.loadUrl(EXPERIAN_REPORT_URL)
+          container.addView(webView)
+          container
+        },
+        onRelease = { container ->
+          val webView = webViewRef.instance ?: (container.getChildAt(0) as? WebView)
+          webViewRef.instance = null
+          webView?.let { view ->
+            runCatching {
+              view.stopLoading()
+              CookieManager.getInstance().flush()
+            }
+          }
+          container.removeAllViews()
+          webView?.let { view -> runCatching { view.destroy() } }
+        },
+      )
+    }
+
+    if (editors.isEmpty()) {
+      scanMessage?.let { message ->
+        Text(
+          text = message,
+          style = MaterialTheme.typography.bodySmall,
+          color = if (scanError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        )
+      }
+      Button(
+        onClick = ::scanReport,
+        enabled = canScan,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp).testTag("experian_scan"),
+      ) {
+        Text(if (isScanning) "Scanning…" else "Scan Experian report")
+      }
+    } else {
+      Column(modifier = Modifier.weight(1f)) {
+        Column(
+          modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          scanMessage?.let { message ->
+            Text(
+              text = message,
+              style = MaterialTheme.typography.bodySmall,
+              color = if (scanError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          editors.forEachIndexed { index, editor ->
+            ExperianAccountEditorCard(
+              editor = editor,
+              index = index,
+              onChange = { changed -> editors = editors.toMutableList().also { it[index] = changed } },
+            )
+          }
+          Text(
+            text = "Experian's reported date is stored separately from this Raven reminder.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          ReminderScheduleRow(
+            selectedDate = reminderDate,
+            selectedFrequency = reminderFrequency,
+            onDateChange = { reminderDate = it },
+            onFrequencyChange = { reminderFrequency = it },
+          )
+        }
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Button(
+            onClick = ::scanReport,
+            enabled = canScan,
+            modifier = Modifier.weight(1f).testTag("experian_scan_again"),
+          ) {
+            Text("Scan again")
+          }
+          Button(
+            onClick = {
+              val accepted =
+                editors.mapNotNull { editor ->
+                  if (!editor.selected || editor.institutionName.isBlank()) return@mapNotNull null
+                  val cents = parseImportBalance(editor.balanceInput) ?: return@mapNotNull null
+                  ExperianAccountDraft(
+                    institutionName = editor.institutionName.trim(),
+                    category = editor.category,
+                    balanceCents = cents,
+                    sourceReportedAtEpochMs = editor.sourceReportedAtEpochMs,
+                  )
+                }
+              if (accepted.isNotEmpty()) onImport(accepted, reminderDate, reminderFrequency)
+            },
+            enabled = validSelectedCount > 0,
+            modifier = Modifier.weight(1f).testTag("experian_import_button"),
+          ) {
+            Text("Add $validSelectedCount")
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun ExperianAccountEditorCard(
+  editor: ExperianAccountEditor,
+  index: Int,
+  onChange: (ExperianAccountEditor) -> Unit,
+) {
+  Card(modifier = Modifier.fillMaxWidth().testTag("experian_account_$index")) {
+    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(
+          checked = editor.selected,
+          onCheckedChange = { onChange(editor.copy(selected = it)) },
+          modifier = Modifier.testTag("experian_account_selected_$index"),
+        )
+        Text(
+          text = "Add account",
+          style = MaterialTheme.typography.titleSmall,
+          modifier = Modifier.weight(1f),
+        )
+      }
+      OutlinedTextField(
+        value = editor.institutionName,
+        onValueChange = { onChange(editor.copy(institutionName = it)) },
+        label = { Text("Institution") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth().testTag("experian_institution_$index"),
+      )
+      OutlinedTextField(
+        value = editor.balanceInput,
+        onValueChange = { onChange(editor.copy(balanceInput = it)) },
+        label = { Text("Balance") },
+        prefix = { Text("$") },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        modifier = Modifier.fillMaxWidth().testTag("experian_balance_$index"),
+      )
+      Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        AccountCategory.entries.forEach { category ->
+          FilterChip(
+            selected = editor.category == category,
+            onClick = { onChange(editor.copy(category = category)) },
+            label = { Text(category.displayName) },
+          )
+        }
+      }
+      Text(
+        text =
+          editor.sourceReportedAtEpochMs?.let { "Experian last reported ${formatReportedDate(it)}" }
+            ?: "Experian reported date not detected",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      if (editor.possibleDuplicate) {
+        Text(
+          text = "An account with this institution and category already exists; review before adding.",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.tertiary,
+        )
+      }
+    }
+  }
+}
+
+private fun parseImportBalance(input: String): Long? {
+  val parsed = CurrencyParser.parse(input) ?: return null
+  return if (parsed.cents == Long.MIN_VALUE) null else abs(parsed.cents)
+}
+
+private fun normalizeInstitution(name: String): String =
+  name.lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }
+
+private fun formatReportedDate(epochMs: Long): String =
+  Instant.ofEpochMilli(epochMs)
+    .atZone(ZoneOffset.UTC)
+    .toLocalDate()
+    .format(DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US))

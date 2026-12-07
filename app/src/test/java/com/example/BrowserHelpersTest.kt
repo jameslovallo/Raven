@@ -138,6 +138,30 @@ class BrowserHelpersTest {
   }
 
   @Test
+  fun `Experian connect option starts import and dismisses account chooser`() {
+    var startedImport = false
+    var dismissed = false
+    composeTestRule.setContent {
+      RavenTheme {
+        AddAccountSheet(
+          isSyncing = false,
+          onDismiss = { dismissed = true },
+          onLaunchPlaidLink = {},
+          onConnectSimpleFin = {},
+          onCreateManualAccount = { _, _, _, _, _, _ -> },
+          onStartExperianImport = { startedImport = true },
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag("connect_choice_experian").performClick()
+    composeTestRule.waitForIdle()
+
+    assertTrue(startedImport)
+    assertTrue(dismissed)
+  }
+
+  @Test
   fun `custom manual setup opens browser screen for Aidvantage URL with explicit Close button`() {
     var createdUrl: String? = null
     var createdAccount by mutableStateOf<AccountItem?>(null)

@@ -54,6 +54,7 @@ object YamlCryptoEngine {
           "balanceCents" to account.balanceCents,
           "currency" to account.currency,
           "updatedAtEpochMs" to account.updatedAtEpochMs,
+          "sourceReportedAtEpochMs" to (account.sourceReportedAtEpochMs ?: 0L),
           "provider" to account.provider.name,
           "connectionId" to (account.connectionId ?: ""),
           "externalAccountId" to (account.externalAccountId ?: ""),
@@ -149,6 +150,8 @@ object YamlCryptoEngine {
           balanceCents = balanceCents,
           currency = currency,
           updatedAtEpochMs = updatedAt,
+          sourceReportedAtEpochMs =
+            (entry["sourceReportedAtEpochMs"] as? Number)?.toLong()?.takeIf { it > 0L },
           provider = provider,
           connectionId = connectionId,
           externalAccountId = externalAccountId,

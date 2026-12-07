@@ -68,6 +68,8 @@ data class AccountItem(
   val balanceCents: Long,
   val currency: String = "USD",
   val updatedAtEpochMs: Long = System.currentTimeMillis(),
+  /** Source-reported date, kept separate from Raven's own balance update timestamp. */
+  val sourceReportedAtEpochMs: Long? = null,
   val provider: SyncProvider = SyncProvider.MANUAL,
   val connectionId: String? = null,
   val externalAccountId: String? = null,

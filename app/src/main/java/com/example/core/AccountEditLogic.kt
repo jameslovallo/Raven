@@ -1,5 +1,7 @@
 package com.example.core
 
+import com.example.data.manual.EXPERIAN_REPORT_URL
+import com.example.data.manual.ExperianAccountDraft
 import com.example.data.model.AccountCategory
 import com.example.data.model.AccountItem
 import com.example.data.model.InstitutionCatalog
@@ -51,6 +53,29 @@ object AccountEditLogic {
       paymentDayOfMonth = reminderDate?.dayOfMonth?.takeIf { effectiveFreq == com.example.data.model.ReminderFrequency.MONTHLY },
       reminderAnchorDate = reminderDate?.toString(),
       reminderFrequency = effectiveFreq,
+    )
+  }
+
+  fun createExperianAccount(
+    draft: ExperianAccountDraft,
+    reminderDate: java.time.LocalDate? = null,
+    reminderFrequency: com.example.data.model.ReminderFrequency? = null,
+    nowEpochMs: Long = System.currentTimeMillis(),
+    id: String = UUID.randomUUID().toString(),
+  ): AccountItem {
+    val base =
+      createManualAccount(
+        title = draft.institutionName,
+        category = draft.category,
+        reminderDate = reminderDate,
+        reminderFrequency = reminderFrequency,
+        nowEpochMs = nowEpochMs,
+        id = id,
+      )
+    return base.copy(
+      balanceCents = if (draft.balanceCents == Long.MIN_VALUE) 0L else abs(draft.balanceCents),
+      sourceReportedAtEpochMs = draft.sourceReportedAtEpochMs,
+      manualSourceUrl = EXPERIAN_REPORT_URL,
     )
   }
 

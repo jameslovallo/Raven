@@ -6,6 +6,8 @@ import com.example.data.manual.BalanceLocator
 import com.example.data.manual.BalanceLocatorBuilder
 import com.example.data.manual.CapturedElement
 import com.example.data.manual.CurrencyParser
+import com.example.data.manual.EXPERIAN_REPORT_URL
+import com.example.data.manual.ExperianAccountDraft
 import com.example.data.manual.PaymentReminderSchedule
 import com.example.data.model.AccountCategory
 import com.example.data.model.AccountItem
@@ -13,6 +15,7 @@ import com.example.data.model.ReminderFrequency
 import com.example.data.model.SyncProvider
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -264,6 +267,40 @@ class ManualAccountLogicTest {
     assertNull(legacyDecoded.paymentDayOfMonth)
     assertNull(legacyDecoded.reminderAnchorDate)
     assertNull(legacyDecoded.reminderFrequency)
+  }
+
+  @Test
+  fun `experian import account stores report date and reminder schedule independently`() {
+    val reportedAt = LocalDate.of(2025, 1, 3).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+    val reminderDate = LocalDate.of(2026, 1, 10)
+    val account =
+      AccountEditLogic.createExperianAccount(
+        draft =
+          ExperianAccountDraft(
+            institutionName = "Example Card",
+            category = AccountCategory.CREDIT_CARDS,
+            balanceCents = 123456L,
+            sourceReportedAtEpochMs = reportedAt,
+          ),
+        reminderDate = reminderDate,
+        reminderFrequency = ReminderFrequency.MONTHLY,
+        nowEpochMs = 1_767_225_600_000L,
+        id = "experian_1",
+      )
+
+    assertEquals(123456L, account.balanceCents)
+    assertEquals(1_767_225_600_000L, account.updatedAtEpochMs)
+    assertEquals(reportedAt, account.sourceReportedAtEpochMs)
+    assertEquals("2026-01-10", account.reminderAnchorDate)
+    assertEquals(ReminderFrequency.MONTHLY, account.reminderFrequency)
+    assertEquals(EXPERIAN_REPORT_URL, account.manualSourceUrl)
+
+    val restored =
+      YamlCryptoEngine.decodeConfigYaml(YamlCryptoEngine.encodeConfigYaml(listOf(account)))
+        .accounts
+        .single()
+    assertEquals(reportedAt, restored.sourceReportedAtEpochMs)
+    assertEquals("2026-01-10", restored.reminderAnchorDate)
   }
 
   @Test

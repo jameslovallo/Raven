@@ -25,7 +25,7 @@ import com.example.data.model.computeTotalDebtsCents
 import com.example.data.model.groupAccountsByCategory
 import com.example.data.model.institutionIconUrl
 import com.example.data.model.visibleOnly
-import java.time.LocalDate
+import com.example.data.manual.ExperianAccountDraft
 import com.example.data.repository.RavenRepository
 import com.example.data.sync.GoogleDriveAppDataSyncManager
 import com.example.data.sync.PlaidProductFocus
@@ -37,6 +37,7 @@ import com.example.ui.components.getInstalledLauncherApps
 import com.example.ui.components.inferAppForInstitution
 import com.example.ui.components.launchApp
 import com.google.android.gms.auth.api.identity.AuthorizationResult
+import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -284,6 +285,33 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
       PaymentReminders.schedule(getApplication(), newAccount)
       statusFlow.value = "Added ${newAccount.institutionName}. Sign in to read the balance."
       manualBrowserFlow.value = ManualBrowserRequest(newAccount.id)
+    }
+  }
+
+  fun addExperianAccounts(
+    drafts: List<ExperianAccountDraft>,
+    reminderDate: LocalDate?,
+    reminderFrequency: ReminderFrequency?,
+  ) {
+    val validDrafts = drafts.filter { it.institutionName.isNotBlank() && it.balanceCents >= 0L }
+    if (validDrafts.isEmpty()) return
+    viewModelScope.launch {
+      accountWriteMutex.withLock {
+        val imported =
+          validDrafts.map { draft ->
+            AccountEditLogic.createExperianAccount(
+              draft = draft,
+              reminderDate = reminderDate,
+              reminderFrequency = reminderFrequency,
+            )
+          }
+        val updated = accountsFlow.value + imported
+        accountsFlow.value = updated
+        repository.savePayload(updated, connectionsFlow.value)
+        imported.forEach { PaymentReminders.schedule(getApplication(), it) }
+        statusFlow.value =
+          "Added ${imported.size} account${if (imported.size == 1) "" else "s"} from Experian"
+      }
     }
   }
 

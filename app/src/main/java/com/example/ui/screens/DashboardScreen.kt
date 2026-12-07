@@ -74,8 +74,10 @@ import com.example.data.model.CategoryGroup
 import com.example.data.model.DashboardSection
 import com.example.data.model.ReminderFrequency
 import com.example.data.model.formatCurrencyCents
+import com.example.data.manual.ExperianAccountDraft
 import com.example.data.sync.PlaidProductFocus
 import com.example.ui.RavenUiState
+import com.example.ui.browser.ExperianImportScreen
 import com.example.ui.components.AccountTypeSummaryGrid
 import com.example.ui.components.AppInfo
 import com.example.ui.components.CapsulePagerBottomNav
@@ -152,6 +154,11 @@ fun DashboardScreen(
     reminderFrequency: ReminderFrequency?,
     openWebsiteAfter: Boolean,
   ) -> Unit = { _, _, _, _, _, _, _, _, _, _ -> },
+  onImportExperianAccounts: (
+    accounts: List<ExperianAccountDraft>,
+    reminderDate: LocalDate?,
+    reminderFrequency: ReminderFrequency?,
+  ) -> Unit = { _, _, _ -> },
 ) {
   val context = LocalContext.current
   val snackbarHostState = remember { SnackbarHostState() }
@@ -171,6 +178,7 @@ fun DashboardScreen(
     rememberPagerState(initialPage = selectedGlobalIndex, pageCount = { PagerSections.size })
 
   var showAddSheet by remember { mutableStateOf(false) }
+  var showExperianImport by remember { mutableStateOf(false) }
   var showSettingsSheet by remember { mutableStateOf(false) }
   var editingAccount by remember { mutableStateOf<AccountItem?>(null) }
   var pendingAppPicker by remember { mutableStateOf<Pair<List<String>, String>?>(null) }
@@ -370,6 +378,22 @@ fun DashboardScreen(
         showAddSheet = false
       },
       onRequestNotificationPermission = requestNotificationPermission,
+      onStartExperianImport = {
+        showAddSheet = false
+        showExperianImport = true
+      },
+    )
+  }
+
+  if (showExperianImport) {
+    ExperianImportScreen(
+      existingAccounts = uiState.accounts,
+      onClose = { showExperianImport = false },
+      onImport = { accounts, reminderDate, reminderFrequency ->
+        if (reminderDate != null) requestNotificationPermission()
+        onImportExperianAccounts(accounts, reminderDate, reminderFrequency)
+        showExperianImport = false
+      },
     )
   }
 

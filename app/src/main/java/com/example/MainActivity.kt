@@ -147,6 +147,7 @@ class MainActivity : ComponentActivity() {
             onOpenManualBrowser = viewModel::openManualBrowser,
             onSaveManualSettings = viewModel::updateManualAccountSettings,
             onCustomizeManualAccount = viewModel::customizeManualAccount,
+            onImportExperianAccounts = viewModel::addExperianAccounts,
           )
           manualBrowserRequest?.takeIf { !uiState.isLoading }?.let { request ->
             key(request.accountId ?: "new_manual") {

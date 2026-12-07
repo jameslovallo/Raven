@@ -69,6 +69,7 @@ fun AddAccountSheet(
     reminderFrequency: ReminderFrequency?,
   ) -> Unit,
   onRequestNotificationPermission: () -> Unit = {},
+  onStartExperianImport: () -> Unit = {},
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   var page by remember { mutableStateOf(ConnectPage.CHOOSER) }
@@ -127,6 +128,15 @@ fun AddAccountSheet(
               subtitle = "Credit unions, loan servicers and retirement accounts",
               tag = "connect_choice_simplefin",
             ) { page = ConnectPage.SIMPLEFIN }
+            ConnectChoiceButton(
+              icon = Icons.Rounded.AccountBalance,
+              title = "Experian",
+              subtitle = "Review accounts from your credit report",
+              tag = "connect_choice_experian",
+            ) {
+              onStartExperianImport()
+              onDismiss()
+            }
             ConnectChoiceButton(
               icon = Icons.Rounded.Language,
               title = "Manual",
