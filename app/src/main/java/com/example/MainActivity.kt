@@ -21,6 +21,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.model.SyncProvider
 import com.example.reminders.PaymentReminders
+import com.example.ui.PendingDriveAction
 import com.example.ui.RavenViewModel
 import com.example.ui.browser.ManualBrowserScreen
 import com.example.ui.screens.DashboardScreen
@@ -123,13 +124,15 @@ class MainActivity : ComponentActivity() {
             onRefreshLiveBalances = viewModel::refreshLiveBalances,
             onAddManualAccount = viewModel::addManualAccount,
             onUpdateAccount = viewModel::updateAccount,
-            onRenameAccount = viewModel::renameAccount,
             onSetAccountHidden = viewModel::setAccountHidden,
+            onRemoveOrganization = viewModel::removeOrganization,
+            onSetupSync = viewModel::setupCrossDeviceSync,
             onPickLocalFolder = { folderPickerLauncher.launch(null) },
             onUnlinkLocalFolder = viewModel::disconnectLocalFolder,
-            onPushLocal = viewModel::pushLocalEncryptedYaml,
-            onPullLocal = viewModel::pullLocalEncryptedYaml,
-            onDriveSync = viewModel::startDriveSync,
+            onConnectDrive = { passphrase ->
+              viewModel.startDriveSync(PendingDriveAction.SYNC_AUTO, passphrase)
+            },
+            onDisconnectDrive = viewModel::disconnectGoogleDrive,
             onClearMessages = viewModel::clearMessages,
             onHandleInstitutionClick = { ids, name, domain, cb ->
               viewModel.handleInstitutionClick(context, ids, name, domain, cb)

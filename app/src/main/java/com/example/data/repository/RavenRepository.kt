@@ -151,17 +151,31 @@ class RavenRepository(private val context: Context) {
     }
   }
 
+  suspend fun clearDriveSync() {
+    context.ravenSyncDataStore.edit { prefs ->
+      prefs.remove(Keys.DRIVE_AUTHORIZED)
+      prefs.remove(Keys.DRIVE_FILE_ID)
+    }
+  }
+
   suspend fun pushToLocalFolder(
     accounts: List<AccountItem>,
     connections: List<LinkedConnection>,
     passphrase: String,
+    linkedApps: Map<String, String>? = null,
   ): Result<Unit> {
     val folderUri =
       context.ravenSyncDataStore.data.first()[Keys.LOCAL_FOLDER_URI]
         ?: return Result.failure(IllegalStateException("Choose a local sync folder first"))
+    val appsToSave = linkedApps ?: linkedAppsFlow.first()
     val encryptedYaml =
       withContext(Dispatchers.Default) {
-        YamlCryptoEngine.encryptYamlConfig(accounts, passphrase.toCharArray(), connections)
+        YamlCryptoEngine.encryptYamlConfig(
+          accounts = accounts,
+          passphrase = passphrase.toCharArray(),
+          connections = connections,
+          linkedApps = appsToSave,
+        )
       }
     return localSyncManager.writeEncryptedConfig(folderUri, encryptedYaml).onSuccess {
       recordSyncedNow()
@@ -178,6 +192,9 @@ class RavenRepository(private val context: Context) {
           YamlCryptoEngine.decryptYamlConfig(encryptedYaml, passphrase.toCharArray())
         }
       savePayload(payload.accounts, payload.connections)
+      if (payload.hasLinkedAppsSection) {
+        saveLinkedApps(payload.linkedApps)
+      }
       recordSyncedNow()
       payload
     }
@@ -188,10 +205,17 @@ class RavenRepository(private val context: Context) {
     accounts: List<AccountItem>,
     connections: List<LinkedConnection>,
     passphrase: String,
+    linkedApps: Map<String, String>? = null,
   ): Result<String> {
+    val appsToSave = linkedApps ?: linkedAppsFlow.first()
     val encryptedYaml =
       withContext(Dispatchers.Default) {
-        YamlCryptoEngine.encryptYamlConfig(accounts, passphrase.toCharArray(), connections)
+        YamlCryptoEngine.encryptYamlConfig(
+          accounts = accounts,
+          passphrase = passphrase.toCharArray(),
+          connections = connections,
+          linkedApps = appsToSave,
+        )
       }
     return driveSyncManager.uploadEncryptedConfig(accessToken, encryptedYaml).onSuccess { fileId ->
       markDriveAuthorized(true, fileId)
@@ -209,6 +233,9 @@ class RavenRepository(private val context: Context) {
           YamlCryptoEngine.decryptYamlConfig(encryptedYaml, passphrase.toCharArray())
         }
       savePayload(payload.accounts, payload.connections)
+      if (payload.hasLinkedAppsSection) {
+        saveLinkedApps(payload.linkedApps)
+      }
       markDriveAuthorized(true)
       recordSyncedNow()
       payload
@@ -220,12 +247,14 @@ class RavenRepository(private val context: Context) {
     connectionId: String,
     fetchedAccounts: List<AccountItem>,
     excludedExternalAccountIds: Set<String> = emptySet(),
+    permanentlyRemovedExternalAccountIds: Set<String> = emptySet(),
   ): AccountMergeResult =
     mergeProviderAccounts(
       existingAccounts,
       connectionId,
       fetchedAccounts,
       excludedExternalAccountIds,
+      permanentlyRemovedExternalAccountIds,
     )
 
   suspend fun refreshLiveConnections(
@@ -273,6 +302,7 @@ class RavenRepository(private val context: Context) {
               conn.id,
               fetched,
               conn.excludedExternalAccountIds.toSet(),
+              conn.permanentlyRemovedExternalAccountIds.toSet(),
             )
           workingAccounts = merge.accounts
           newAccountCount += merge.addedAccounts.size

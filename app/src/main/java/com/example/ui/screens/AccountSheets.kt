@@ -5,13 +5,9 @@ import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.ui.platform.LocalContext
-import com.example.reminders.PaymentReminders
-
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +15,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,55 +23,46 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.FilterQuality
-import androidx.compose.ui.input.pointer.pointerInput
-import com.example.ui.components.AppInfo
-import com.example.ui.browser.SimpleFinWebContent
-import com.example.ui.browser.normalizeTypedUrl
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Language
-import com.example.ui.components.rememberDrawableBitmap
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material.icons.rounded.CloudDownload
-import androidx.compose.material.icons.rounded.CloudUpload
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudQueue
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Key
-import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
-import java.util.Locale
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -92,6 +80,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -104,15 +97,20 @@ import com.example.BuildConfig
 import com.example.data.model.AccountCategory
 import com.example.data.model.AccountItem
 import com.example.data.model.InstitutionCatalog
+import com.example.data.model.LinkedConnection
 import com.example.data.model.SyncMetadata
 import com.example.data.model.SyncProvider
+import com.example.data.model.formatCurrencyCents
 import com.example.data.model.institutionIconUrl
-import com.example.data.sync.LocalFolderSyncManager
 import com.example.data.sync.PlaidProductFocus
-import com.example.ui.PendingDriveAction
+import com.example.reminders.PaymentReminders
+import com.example.ui.browser.SimpleFinWebContent
+import com.example.ui.browser.normalizeTypedUrl
+import com.example.ui.components.AppInfo
 import com.example.ui.components.InstitutionLogo
-import java.text.DateFormat
-import java.util.Date
+import com.example.ui.components.rememberDrawableBitmap
+import com.example.ui.theme.RavenTonalRoles
+import java.util.Locale
 import kotlin.math.roundToLong
 
 private enum class ConnectPage(val title: String) {
@@ -235,8 +233,7 @@ private fun ConnectChoiceButton(
   Surface(
     onClick = onClick,
     shape = RoundedCornerShape(20.dp),
-    color = MaterialTheme.colorScheme.surfaceContainerLow,
-    tonalElevation = 3.dp,
+    color = MaterialTheme.colorScheme.surfaceContainerHigh,
     modifier = Modifier.fillMaxWidth().testTag(tag),
   ) {
     Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -342,23 +339,11 @@ private fun ManualAccountForm(
       modifier = Modifier.fillMaxWidth().testTag("manual_website_input"),
     )
 
-    Text(
-      text = "Category",
-      style = MaterialTheme.typography.labelLarge,
-      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    CategoryDropdownField(
+      selected = category,
+      onSelected = { category = it },
+      modifier = Modifier.fillMaxWidth().testTag("manual_category_selector"),
     )
-    Row(
-      modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-      AccountCategory.entries.forEach { option ->
-        FilterChip(
-          selected = category == option,
-          onClick = { category = option },
-          label = { Text(option.displayName) },
-        )
-      }
-    }
 
     Button(
       onClick = { openWebsite() },
@@ -369,6 +354,54 @@ private fun ManualAccountForm(
       Icon(Icons.Rounded.Language, contentDescription = null, modifier = Modifier.size(18.dp))
       Spacer(modifier = Modifier.width(8.dp))
       Text("Open website")
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CategoryDropdownField(
+  selected: AccountCategory,
+  onSelected: (AccountCategory) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  var expanded by remember { mutableStateOf(false) }
+  ExposedDropdownMenuBox(
+    expanded = expanded,
+    onExpandedChange = { expanded = !expanded },
+    modifier = modifier,
+  ) {
+    OutlinedTextField(
+      value = selected.displayName,
+      onValueChange = {},
+      readOnly = true,
+      singleLine = true,
+      label = { Text("Category") },
+      trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+      shape = RoundedCornerShape(16.dp),
+      modifier =
+        Modifier.fillMaxWidth()
+          .menuAnchor(MenuAnchorType.PrimaryNotEditable),
+    )
+    ExposedDropdownMenu(
+      expanded = expanded,
+      onDismissRequest = { expanded = false },
+    ) {
+      AccountCategory.entries.forEach { cat ->
+        DropdownMenuItem(
+          text = { Text(cat.displayName) },
+          onClick = {
+            onSelected(cat)
+            expanded = false
+          },
+          trailingIcon =
+            if (cat == selected) {
+              { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
+            } else {
+              null
+            },
+        )
+      }
     }
   }
 }
@@ -405,12 +438,14 @@ fun EditAccountSheet(
   var resetLocation by remember(account.id) { mutableStateOf(false) }
   val notificationPermission =
     rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-  var nameInput by remember(account.id) { mutableStateOf(account.institutionName) }
   var labelInput by remember(account.id) { mutableStateOf(account.accountLabel) }
   var category by remember(account.id) { mutableStateOf(account.category) }
   var balanceInput by remember(account.id) {
     mutableStateOf(String.format(Locale.US, "%.2f", account.balanceCents / 100.0))
   }
+
+  val primaryTitle =
+    labelInput.trim().ifBlank { account.accountLabel.ifBlank { category.displayName } }
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
@@ -437,25 +472,27 @@ fun EditAccountSheet(
         )
         Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
-          Text(text = account.institutionName, style = MaterialTheme.typography.titleLarge)
-          val subtitle =
-            buildString {
-              if (account.accountLabel.isNotBlank()) {
-                append(account.accountLabel)
-                append(" · ")
-              }
-              append(
-                when (account.provider) {
-                  SyncProvider.PLAID -> "Live via Plaid"
-                  SyncProvider.SIMPLEFIN -> "Live via SimpleFIN"
-                  SyncProvider.MANUAL -> "Manual balance"
-                }
-              )
+          Text(
+            text = primaryTitle,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.testTag("edit_account_primary_title"),
+          )
+          val providerLabel =
+            when (account.provider) {
+              SyncProvider.PLAID -> "Plaid"
+              SyncProvider.SIMPLEFIN -> "SimpleFIN"
+              SyncProvider.MANUAL -> "Custom"
             }
           Text(
-            text = subtitle,
+            text = "${account.institutionName} · $providerLabel",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.testTag("edit_account_secondary_institution"),
           )
         }
         IconButton(
@@ -471,44 +508,68 @@ fun EditAccountSheet(
       }
 
       Spacer(modifier = Modifier.height(16.dp))
-      OutlinedTextField(
-        value = balanceInput,
-        onValueChange = { input ->
-          if (input.matches(Regex("^\\d*\\.?\\d{0,2}$"))) {
-            balanceInput = input
+      if (isManual) {
+        OutlinedTextField(
+          value = balanceInput,
+          onValueChange = { input ->
+            if (input.matches(Regex("^\\d*\\.?\\d{0,2}$"))) {
+              balanceInput = input
+            }
+          },
+          label = {
+            Text(if (category.isLiability) "Current balance owed (USD)" else "Current balance (USD)")
+          },
+          prefix = { Text("$") },
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+          singleLine = true,
+          shape = RoundedCornerShape(16.dp),
+          modifier = Modifier.fillMaxWidth().testTag("edit_balance_input"),
+        )
+      } else {
+        Surface(
+          shape = RoundedCornerShape(16.dp),
+          color = MaterialTheme.colorScheme.surfaceContainerHigh,
+          modifier = Modifier.fillMaxWidth().testTag("readonly_synced_balance"),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = "Synced balance",
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+              text =
+                formatCurrencyCents(
+                  cents = account.balanceCents,
+                  currencyCode = account.currency,
+                  showNegativeSign = category.isLiability,
+                ),
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.SemiBold,
+              color = MaterialTheme.colorScheme.onSurface,
+            )
           }
-        },
-        label = {
-          Text(if (category.isLiability) "Current balance owed (USD)" else "Current balance (USD)")
-        },
-        prefix = { Text("$") },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-        singleLine = true,
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier.fillMaxWidth().testTag("edit_balance_input"),
-      )
+        }
+      }
       Spacer(modifier = Modifier.height(10.dp))
       OutlinedTextField(
         value = labelInput,
         onValueChange = { labelInput = it },
-        label = { Text("Account nickname") },
+        label = { Text("Account name") },
         singleLine = true,
         shape = RoundedCornerShape(16.dp),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().testTag("edit_label_input"),
       )
-      Spacer(modifier = Modifier.height(12.dp))
-      Row(
-        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        AccountCategory.entries.forEach { cat ->
-          FilterChip(
-            selected = category == cat,
-            onClick = { category = cat },
-            label = { Text(cat.displayName) },
-          )
-        }
-      }
+      Spacer(modifier = Modifier.height(10.dp))
+      CategoryDropdownField(
+        selected = category,
+        onSelected = { category = it },
+        modifier = Modifier.fillMaxWidth().testTag("edit_category_selector"),
+      )
       Spacer(modifier = Modifier.height(18.dp))
 
       if (isManual) {
@@ -538,7 +599,6 @@ fun EditAccountSheet(
             }
           },
           label = { Text("Payment day (1-31)") },
-          supportingText = { Text("Raven reminds you that morning to open the website and update.") },
           isError = paymentDayInput.isNotEmpty() && paymentDayInput.toIntOrNull() !in 1..31,
           singleLine = true,
           shape = RoundedCornerShape(16.dp),
@@ -548,7 +608,7 @@ fun EditAccountSheet(
         Row(verticalAlignment = Alignment.CenterVertically) {
           Text(
             text =
-              if (account.balanceLocator == null) "Balance location not set. Use the wand in the browser."
+              if (account.balanceLocator == null) "Balance location not set"
               else "Balance location saved",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -572,10 +632,14 @@ fun EditAccountSheet(
         Spacer(modifier = Modifier.height(18.dp))
       }
 
-      val parsed = parseDollarsToCents(balanceInput)
+      val manualParsedCents = if (isManual) parseDollarsToCents(balanceInput) else account.balanceCents
+      val validPaymentDay =
+        if (isManual) paymentDayInput.isEmpty() || paymentDayInput.toIntOrNull() in 1..31 else true
+      val canUpdate = manualParsedCents != null && validPaymentDay
+
       Button(
         onClick = {
-          if (parsed != null) {
+          if (manualParsedCents != null) {
             if (isManual) {
               val day = paymentDayInput.toIntOrNull()?.takeIf { it in 1..31 }
               if (
@@ -587,12 +651,10 @@ fun EditAccountSheet(
               }
               onSaveManualSettings(account.id, websiteInput, day, resetLocation)
             }
-            onUpdate(account.id, nameInput, labelInput, category, parsed)
+            onUpdate(account.id, account.institutionName, labelInput, category, manualParsedCents)
           }
         },
-        enabled =
-          parsed != null &&
-            (!isManual || paymentDayInput.isEmpty() || paymentDayInput.toIntOrNull() in 1..31),
+        enabled = canUpdate,
         shape = RoundedCornerShape(18.dp),
         modifier = Modifier.fillMaxWidth().height(52.dp).testTag("update_account_button"),
       ) {
@@ -602,49 +664,149 @@ fun EditAccountSheet(
   }
 }
 
+private data class SettingsOrganization(
+  val key: String,
+  val connectionId: String?,
+  val institutionId: String,
+  val institutionName: String,
+  val provider: SyncProvider,
+  val logoBase64: String?,
+  val logoUrl: String?,
+  val accountIds: List<String>,
+  val primaryManualAccount: AccountItem?,
+)
+
+private enum class PendingSyncSetupTarget {
+  PASSPHRASE_ONLY,
+  LOCAL_FOLDER,
+  GOOGLE_DRIVE,
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
   accounts: List<AccountItem>,
+  connections: List<LinkedConnection>,
   syncMetadata: SyncMetadata,
-  liveConnectionCount: Int,
   savedPassphraseHint: String,
   isSyncing: Boolean,
   linkedApps: Map<String, String>,
-  onChooseLinkedApp: (accountId: String, accountName: String) -> Unit,
-  onRenameAccount: (accountId: String, newName: String) -> Unit,
+  onChooseLinkedApp: (accountIds: List<String>, title: String) -> Unit,
   onOpenAccountSettings: (AccountItem) -> Unit,
-  onSetAccountHidden: (accountId: String, hidden: Boolean) -> Unit,
+  onRemoveOrganization: (connectionId: String?, institutionId: String, institutionName: String) -> Unit,
   onDismiss: () -> Unit,
+  onSetupSync: (String) -> Unit,
   onPickLocalFolder: () -> Unit,
   onUnlinkLocalFolder: () -> Unit,
-  onPushLocal: (String) -> Unit,
-  onPullLocal: (String) -> Unit,
-  onDriveSync: (PendingDriveAction, String) -> Unit,
+  onConnectDrive: (String) -> Unit,
+  onDisconnectDrive: () -> Unit,
 ) {
-  var passphrase by remember(savedPassphraseHint) { mutableStateOf(savedPassphraseHint) }
-  var showPassphrase by remember { mutableStateOf(false) }
-  val sortedAccounts =
-    remember(accounts) {
-      accounts.sortedWith(
-        compareBy({ it.institutionName.lowercase() }, { it.accountLabel.lowercase() })
-      )
-    }
-  var renamingAccount by remember { mutableStateOf<AccountItem?>(null) }
+  var pendingSetupTarget by remember { mutableStateOf<PendingSyncSetupTarget?>(null) }
+  var pendingRemovalOrg by remember { mutableStateOf<SettingsOrganization?>(null) }
 
-  renamingAccount?.let { account ->
-    RenameAccountDialog(
-      currentName = account.accountLabel,
-      placeholder = account.category.displayName,
-      onConfirm = { name ->
-        onRenameAccount(account.id, name)
-        renamingAccount = null
+  val organizations =
+    remember(accounts, connections) {
+      val connById = connections.associateBy { it.id }
+      val fromAccounts =
+        accounts
+          .groupBy { account ->
+            val conn = account.connectionId?.let { connById[it] }
+            when {
+              account.connectionId != null && conn?.provider == SyncProvider.PLAID ->
+                "conn:${account.connectionId}"
+              account.connectionId != null ->
+                "org:${account.connectionId}:${account.institutionId}:${account.institutionName.lowercase()}"
+              else ->
+                "manual:${account.institutionId}:${account.institutionName.lowercase()}"
+            }
+          }
+          .entries
+          .map { (key, orgAccounts) ->
+            val first = orgAccounts.first()
+            val conn = first.connectionId?.let { connById[it] }
+            SettingsOrganization(
+              key = key,
+              connectionId = first.connectionId,
+              institutionId = conn?.institutionId ?: first.institutionId,
+              institutionName = conn?.institutionName?.takeIf { conn.provider == SyncProvider.PLAID }
+                ?: first.institutionName,
+              provider = conn?.provider ?: first.provider,
+              logoBase64 = conn?.logoBase64 ?: orgAccounts.firstNotNullOfOrNull { it.logoBase64 },
+              logoUrl = conn?.logoUrl ?: orgAccounts.firstNotNullOfOrNull { it.logoUrl },
+              accountIds = orgAccounts.map { it.id },
+              primaryManualAccount =
+                orgAccounts.firstOrNull { it.provider == SyncProvider.MANUAL },
+            )
+          }
+
+      val representedConnIds =
+        fromAccounts.mapNotNull { it.connectionId }.toSet()
+      val orphanConnections =
+        connections
+          .filterNot { it.id in representedConnIds }
+          .map { conn ->
+            SettingsOrganization(
+              key = "conn:${conn.id}",
+              connectionId = conn.id,
+              institutionId = conn.institutionId,
+              institutionName = conn.institutionName,
+              provider = conn.provider,
+              logoBase64 = conn.logoBase64,
+              logoUrl = conn.logoUrl,
+              accountIds = emptyList(),
+              primaryManualAccount = null,
+            )
+          }
+
+      (fromAccounts + orphanConnections).sortedBy { it.institutionName.lowercase() }
+    }
+
+  pendingRemovalOrg?.let { org ->
+    AlertDialog(
+      onDismissRequest = { pendingRemovalOrg = null },
+      title = { Text("Remove ${org.institutionName}?") },
+      text = { Text("This removes the organization and its accounts from sync.") },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            onRemoveOrganization(org.connectionId, org.institutionId, org.institutionName)
+            pendingRemovalOrg = null
+          },
+          colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+          modifier = Modifier.testTag("confirm_remove_organization"),
+        ) {
+          Text("Remove")
+        }
       },
-      onDismiss = { renamingAccount = null },
+      dismissButton = {
+        TextButton(onClick = { pendingRemovalOrg = null }) { Text("Cancel") }
+      },
+    )
+  }
+
+  pendingSetupTarget?.let { target ->
+    PassphraseSetupDialog(
+      initialPassphrase = savedPassphraseHint,
+      onConfirm = { entered ->
+        when (target) {
+          PendingSyncSetupTarget.PASSPHRASE_ONLY -> onSetupSync(entered)
+          PendingSyncSetupTarget.LOCAL_FOLDER -> {
+            onSetupSync(entered)
+            onPickLocalFolder()
+          }
+          PendingSyncSetupTarget.GOOGLE_DRIVE -> onConnectDrive(entered)
+        }
+        pendingSetupTarget = null
+      },
+      onDismiss = { pendingSetupTarget = null },
     )
   }
 
   BackHandler(onBack = onDismiss)
+
+  val backdropColor = RavenTonalRoles.topBackdrop()
+  val cardColor = RavenTonalRoles.topBackdropCard()
+  val navBarBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
   Scaffold(
     // Settings renders full screen over the dashboard, so consume touches to keep them from
@@ -657,8 +819,8 @@ fun SettingsScreen(
           }
         }
       },
-    containerColor = MaterialTheme.colorScheme.background,
-    contentWindowInsets = WindowInsets.safeDrawing,
+    containerColor = backdropColor,
+    contentWindowInsets = WindowInsets(0, 0, 0, 0),
     topBar = {
       TopAppBar(
         title = {
@@ -687,18 +849,22 @@ fun SettingsScreen(
             )
           }
         },
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = backdropColor),
       )
     },
   ) { innerPadding ->
     Column(
       modifier =
         Modifier.fillMaxSize()
-          .padding(innerPadding)
+          .padding(top = innerPadding.calculateTopPadding())
           .verticalScroll(rememberScrollState())
           .imePadding()
-          .padding(horizontal = 20.dp)
-          .padding(top = 10.dp, bottom = 36.dp),
+          .padding(
+            start = 20.dp,
+            end = 20.dp,
+            top = 12.dp,
+            bottom = navBarBottomPadding + 32.dp,
+          ),
       verticalArrangement = Arrangement.spacedBy(28.dp),
     ) {
       AnimatedVisibility(visible = isSyncing) {
@@ -708,105 +874,71 @@ fun SettingsScreen(
         ) {
           CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
           Text(
-            text = "Encrypting & synchronizing YAML config...",
+            text = "Syncing...",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.primary,
           )
         }
       }
 
-      // SECTION 1: Accounts. One list: tap the icon to pick an app, tap the name to rename, and use
-      // the eye button to show or hide the account on the overview.
+      // SECTION 1: Institutions / Primary organizations
       Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
-          text = "Accounts",
-          style = MaterialTheme.typography.titleSmall,
-          fontWeight = FontWeight.SemiBold,
-          color = MaterialTheme.colorScheme.primary,
-        )
-        Text(
-          text = "Tap an icon to choose the app it opens, tap a name to rename it, or hide an account from the overview.",
-          style = MaterialTheme.typography.bodyMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-          text =
-            buildString {
-              append(sortedAccounts.size)
-              append(if (sortedAccounts.size == 1) " account" else " accounts")
-              if (liveConnectionCount > 0) {
-                append(" · ")
-                append(liveConnectionCount)
-                append(if (liveConnectionCount == 1) " live connection" else " live connections")
-              }
-            },
-          style = MaterialTheme.typography.labelMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          text = "Institutions",
+          style = MaterialTheme.typography.headlineSmall,
+          fontWeight = FontWeight.Bold,
+          color = MaterialTheme.colorScheme.onBackground,
         )
         Surface(
           shape = RoundedCornerShape(24.dp),
-          color = MaterialTheme.colorScheme.surfaceContainerLow,
-          tonalElevation = 3.dp,
+          color = cardColor,
           modifier = Modifier.fillMaxWidth(),
         ) {
-          if (sortedAccounts.isEmpty()) {
+          if (organizations.isEmpty()) {
             Box(
               modifier = Modifier.fillMaxWidth().padding(28.dp),
               contentAlignment = Alignment.Center,
             ) {
               Text(
-                text = "No accounts added yet",
+                text = "No institutions connected",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
             }
           } else {
             Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-              sortedAccounts.forEachIndexed { index, account ->
-                val linkedPackage = linkedApps[account.id]?.takeIf { it.isNotBlank() }
-                val displayName = account.accountLabel.ifBlank { account.category.displayName }
+              organizations.forEachIndexed { index, org ->
+                val linkedPackage =
+                  org.accountIds.firstNotNullOfOrNull {
+                    linkedApps[it]?.takeIf { pkg -> pkg.isNotBlank() }
+                  }
                 Row(
                   modifier =
                     Modifier.fillMaxWidth()
-                      .padding(horizontal = 16.dp, vertical = 12.dp)
-                      .alpha(if (account.isHidden) 0.55f else 1f)
-                      .testTag("settings_account_row_${account.id}"),
+                      .clickable {
+                        if (org.provider == SyncProvider.MANUAL && org.primaryManualAccount != null) {
+                          onOpenAccountSettings(org.primaryManualAccount)
+                        } else if (org.accountIds.isNotEmpty()) {
+                          onChooseLinkedApp(org.accountIds, org.institutionName)
+                        }
+                      }
+                      .padding(horizontal = 16.dp, vertical = 14.dp)
+                      .testTag("settings_org_row_${org.key}"),
                   verticalAlignment = Alignment.CenterVertically,
                 ) {
-                  Box(
-                    modifier =
-                      Modifier.clip(CircleShape)
-                        .clickable {
-                          // Manual accounts have no linked app; their icon opens account settings
-                          // (website, payment-day reminder, balance location).
-                          if (account.provider == SyncProvider.MANUAL) onOpenAccountSettings(account)
-                          else onChooseLinkedApp(account.id, displayName)
-                        }
-                        .testTag("settings_account_icon_${account.id}")
-                  ) {
-                    InstitutionLogo(
-                      institutionId = account.institutionId,
-                      institutionName = account.institutionName,
-                      size = 42.dp,
-                      logoBase64 = account.logoBase64,
-                      logoUrl = account.logoUrl,
-                      linkedPackageName = linkedPackage,
-                      accessibilityLabel =
-                        if (account.provider == SyncProvider.MANUAL) "Settings for $displayName"
-                        else "Choose app for $displayName",
-                    )
-                  }
+                  InstitutionLogo(
+                    institutionId = org.institutionId,
+                    institutionName = org.institutionName,
+                    size = 42.dp,
+                    logoBase64 = org.logoBase64,
+                    logoUrl = org.logoUrl,
+                    linkedPackageName = linkedPackage,
+                    accessibilityLabel = org.institutionName,
+                  )
                   Spacer(modifier = Modifier.width(14.dp))
-                  Column(
-                    modifier =
-                      Modifier.weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable { renamingAccount = account }
-                        .padding(vertical = 2.dp)
-                        .testTag("settings_account_name_${account.id}")
-                  ) {
+                  Column(modifier = Modifier.weight(1f)) {
                     Text(
-                      text = displayName,
+                      text = org.institutionName,
                       style = MaterialTheme.typography.titleMedium,
                       fontWeight = FontWeight.SemiBold,
                       color = MaterialTheme.colorScheme.onSurface,
@@ -814,7 +946,12 @@ fun SettingsScreen(
                       overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                      text = account.institutionName,
+                      text =
+                        when (org.provider) {
+                          SyncProvider.PLAID -> "Plaid"
+                          SyncProvider.SIMPLEFIN -> "SimpleFIN"
+                          SyncProvider.MANUAL -> "Custom"
+                        },
                       style = MaterialTheme.typography.bodyMedium,
                       color = MaterialTheme.colorScheme.onSurfaceVariant,
                       maxLines = 1,
@@ -822,23 +959,17 @@ fun SettingsScreen(
                     )
                   }
                   IconButton(
-                    onClick = { onSetAccountHidden(account.id, !account.isHidden) },
-                    modifier = Modifier.testTag("toggle_account_visibility_${account.id}"),
+                    onClick = { pendingRemovalOrg = org },
+                    modifier = Modifier.testTag("delete_org_${org.key}"),
                   ) {
                     Icon(
-                      imageVector =
-                        if (account.isHidden) Icons.Rounded.VisibilityOff
-                        else Icons.Rounded.Visibility,
-                      contentDescription =
-                        if (account.isHidden) "Hidden from overview. Tap to show"
-                        else "Shown on overview. Tap to hide",
-                      tint =
-                        if (account.isHidden) MaterialTheme.colorScheme.onSurfaceVariant
-                        else MaterialTheme.colorScheme.primary,
+                      imageVector = Icons.Rounded.DeleteOutline,
+                      contentDescription = "Remove ${org.institutionName}",
+                      tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                   }
                 }
-                if (index < sortedAccounts.lastIndex) {
+                if (index < organizations.lastIndex) {
                   HorizontalDivider(
                     modifier = Modifier.padding(horizontal = 16.dp),
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
@@ -850,187 +981,210 @@ fun SettingsScreen(
         }
       }
 
-      // SECTION 2: Encrypted Backup & Sync
+      // SECTION 2: Cross-Device Sync
       Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
-          text = "Encrypted backup & sync",
-          style = MaterialTheme.typography.titleSmall,
-          fontWeight = FontWeight.SemiBold,
-          color = MaterialTheme.colorScheme.primary,
-        )
-        Text(
-          text = "Encrypt your accounts and connection tokens before syncing them to a folder or Google Drive.",
-          style = MaterialTheme.typography.bodyMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          text = "Cross-device sync",
+          style = MaterialTheme.typography.headlineSmall,
+          fontWeight = FontWeight.Bold,
+          color = MaterialTheme.colorScheme.onBackground,
         )
 
-        OutlinedTextField(
-          value = passphrase,
-          onValueChange = { passphrase = it },
-          label = { Text("YAML encryption passphrase") },
-          placeholder = { Text("Encrypts accounts & live connection tokens") },
-          leadingIcon = { Icon(Icons.Rounded.Key, contentDescription = null) },
-          trailingIcon = {
-            IconButton(onClick = { showPassphrase = !showPassphrase }) {
+        if (!syncMetadata.hasPassphrase) {
+          Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = cardColor,
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
               Icon(
-                imageVector =
-                  if (showPassphrase) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                contentDescription = if (showPassphrase) "Hide passphrase" else "Show passphrase",
+                imageVector = Icons.Rounded.Key,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
               )
+              Spacer(modifier = Modifier.width(12.dp))
+              Text(
+                text = "Encryption passphrase",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f),
+              )
+              FilledTonalButton(
+                onClick = { pendingSetupTarget = PendingSyncSetupTarget.PASSPHRASE_ONLY },
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.testTag("setup_sync_button"),
+              ) {
+                Text("Set up")
+              }
             }
-          },
-          visualTransformation =
-            if (showPassphrase) VisualTransformation.None else PasswordVisualTransformation(),
-          singleLine = true,
-          shape = RoundedCornerShape(16.dp),
-          modifier = Modifier.fillMaxWidth().testTag("sync_passphrase_input"),
-        )
-
-        Spacer(modifier = Modifier.height(2.dp))
+          }
+        }
 
         // Local Folder Card
         Surface(
           shape = RoundedCornerShape(22.dp),
-          color = MaterialTheme.colorScheme.surfaceContainerLow,
-          tonalElevation = 3.dp,
+          color = cardColor,
           modifier = Modifier.fillMaxWidth(),
         ) {
-          Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-              Icon(
-                imageVector = Icons.Rounded.FolderOpen,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-              )
-              Spacer(modifier = Modifier.width(10.dp))
-              Column(modifier = Modifier.weight(1f)) {
-                Text(text = "Local folder", style = MaterialTheme.typography.titleMedium)
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.FolderOpen,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.primary,
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+              Text(text = "Local folder", style = MaterialTheme.typography.titleMedium)
+              syncMetadata.localFolderName?.let { folder ->
                 Text(
-                  text =
-                    syncMetadata.localFolderName ?: "No folder linked (zero storage permissions)",
+                  text = folder,
                   style = MaterialTheme.typography.bodyMedium,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
                 )
               }
-              if (syncMetadata.localFolderUri != null) {
-                TextButton(onClick = onUnlinkLocalFolder) { Text("Unlink") }
-              }
             }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Spacer(modifier = Modifier.width(12.dp))
+            if (syncMetadata.localFolderUri == null) {
               FilledTonalButton(
-                onClick = onPickLocalFolder,
+                onClick = {
+                  if (!syncMetadata.hasPassphrase) {
+                    pendingSetupTarget = PendingSyncSetupTarget.LOCAL_FOLDER
+                  } else {
+                    onPickLocalFolder()
+                  }
+                },
+                enabled = !isSyncing,
                 shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.weight(1f).testTag("choose_folder_button"),
+                modifier = Modifier.testTag("choose_folder_button"),
               ) {
-                Text(if (syncMetadata.localFolderUri == null) "Choose folder" else "Change")
+                Text("Choose folder")
               }
-              Button(
-                onClick = { onPushLocal(passphrase) },
-                enabled = !isSyncing && syncMetadata.localFolderUri != null && passphrase.isNotBlank(),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.weight(1f).testTag("export_local_button"),
-              ) {
-                Text("Export")
-              }
+            } else {
               OutlinedButton(
-                onClick = { onPullLocal(passphrase) },
-                enabled = !isSyncing && syncMetadata.localFolderUri != null && passphrase.isNotBlank(),
+                onClick = onUnlinkLocalFolder,
+                enabled = !isSyncing,
                 shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.weight(1f).testTag("import_local_button"),
+                modifier = Modifier.testTag("disconnect_folder_button"),
               ) {
-                Text("Import")
+                Text("Disconnect")
               }
             }
           }
         }
 
-        // Google Drive AppData Card
+        // Google Drive Card
         Surface(
           shape = RoundedCornerShape(22.dp),
-          color = MaterialTheme.colorScheme.surfaceContainerLow,
-          tonalElevation = 3.dp,
+          color = cardColor,
           modifier = Modifier.fillMaxWidth(),
         ) {
-          Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-              Icon(
-                imageVector = Icons.Rounded.Lock,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-              )
-              Spacer(modifier = Modifier.width(10.dp))
-              Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                  Text(text = "Google Drive app folder", style = MaterialTheme.typography.titleMedium)
-                  if (syncMetadata.driveAuthorized) {
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Icon(
-                      imageVector = Icons.Rounded.CheckCircle,
-                      contentDescription = "Drive connected",
-                      tint = MaterialTheme.colorScheme.primary,
-                      modifier = Modifier.size(16.dp),
-                    )
-                  }
-                }
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Icon(
+              imageVector =
+                if (syncMetadata.driveAuthorized) Icons.Rounded.CloudDone
+                else Icons.Rounded.CloudQueue,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.primary,
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+              Text(text = "Google Drive", style = MaterialTheme.typography.titleMedium)
+              if (syncMetadata.driveAuthorized) {
                 Text(
-                  text = "Minimal drive.appdata scope · hidden app folder only",
+                  text = "Connected",
                   style = MaterialTheme.typography.bodyMedium,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
               }
             }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              Button(
-                onClick = { onDriveSync(PendingDriveAction.PUSH, passphrase) },
-                enabled = !isSyncing && passphrase.isNotBlank(),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.weight(1f).testTag("push_drive_button"),
-              ) {
-                Icon(
-                  Icons.Rounded.CloudUpload,
-                  contentDescription = null,
-                  modifier = Modifier.size(18.dp),
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Sync up")
-              }
+            Spacer(modifier = Modifier.width(12.dp))
+            if (!syncMetadata.driveAuthorized) {
               FilledTonalButton(
-                onClick = { onDriveSync(PendingDriveAction.PULL, passphrase) },
-                enabled = !isSyncing && passphrase.isNotBlank(),
+                onClick = {
+                  if (!syncMetadata.hasPassphrase || savedPassphraseHint.isBlank()) {
+                    pendingSetupTarget = PendingSyncSetupTarget.GOOGLE_DRIVE
+                  } else {
+                    onConnectDrive(savedPassphraseHint)
+                  }
+                },
+                enabled = !isSyncing,
                 shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.weight(1f).testTag("pull_drive_button"),
+                modifier = Modifier.testTag("connect_drive_button"),
               ) {
-                Icon(
-                  Icons.Rounded.CloudDownload,
-                  contentDescription = null,
-                  modifier = Modifier.size(18.dp),
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Restore")
+                Text("Connect")
+              }
+            } else {
+              OutlinedButton(
+                onClick = onDisconnectDrive,
+                enabled = !isSyncing,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.testTag("disconnect_drive_button"),
+              ) {
+                Text("Disconnect")
               }
             }
           }
-        }
-
-        if (syncMetadata.lastSyncedEpochMs != null) {
-          Spacer(modifier = Modifier.height(4.dp))
-          val formattedTime =
-            remember(syncMetadata.lastSyncedEpochMs) {
-              DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
-                .format(Date(syncMetadata.lastSyncedEpochMs))
-            }
-          Text(
-            text = "Last encrypted sync: $formattedTime",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontWeight = FontWeight.Medium,
-          )
         }
       }
     }
   }
+}
+
+@Composable
+private fun PassphraseSetupDialog(
+  initialPassphrase: String,
+  onConfirm: (String) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  var passphrase by remember(initialPassphrase) { mutableStateOf(initialPassphrase) }
+  var showPassphrase by remember { mutableStateOf(false) }
+
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text("Sync passphrase") },
+    text = {
+      OutlinedTextField(
+        value = passphrase,
+        onValueChange = { passphrase = it },
+        label = { Text("Passphrase") },
+        leadingIcon = { Icon(Icons.Rounded.Key, contentDescription = null) },
+        trailingIcon = {
+          IconButton(onClick = { showPassphrase = !showPassphrase }) {
+            Icon(
+              imageVector =
+                if (showPassphrase) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+              contentDescription = if (showPassphrase) "Hide passphrase" else "Show passphrase",
+            )
+          }
+        },
+        visualTransformation =
+          if (showPassphrase) VisualTransformation.None else PasswordVisualTransformation(),
+        singleLine = true,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth().testTag("sync_passphrase_input"),
+      )
+    },
+    confirmButton = {
+      TextButton(
+        onClick = { onConfirm(passphrase) },
+        enabled = passphrase.isNotBlank(),
+        modifier = Modifier.testTag("save_passphrase_button"),
+      ) {
+        Text("Continue")
+      }
+    },
+    dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+  )
 }
 
 private fun parseDollarsToCents(input: String): Long? {
@@ -1134,6 +1288,7 @@ fun AppPickerSheet(
             Image(
               bitmap = imageBitmap,
               contentDescription = null,
+              contentScale = ContentScale.Crop,
               filterQuality = FilterQuality.High,
               modifier = Modifier.size(40.dp).clip(CircleShape),
             )
@@ -1162,34 +1317,4 @@ fun AppPickerSheet(
       }
     }
   }
-}
-
-@Composable
-private fun RenameAccountDialog(
-  currentName: String,
-  placeholder: String,
-  onConfirm: (String) -> Unit,
-  onDismiss: () -> Unit,
-) {
-  var name by remember { mutableStateOf(currentName) }
-  AlertDialog(
-    onDismissRequest = onDismiss,
-    title = { Text("Rename account") },
-    text = {
-      OutlinedTextField(
-        value = name,
-        onValueChange = { name = it },
-        placeholder = { Text(placeholder) },
-        singleLine = true,
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier.fillMaxWidth().testTag("rename_account_input"),
-      )
-    },
-    confirmButton = {
-      TextButton(onClick = { onConfirm(name) }, modifier = Modifier.testTag("rename_account_save")) {
-        Text("Save")
-      }
-    },
-    dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-  )
 }

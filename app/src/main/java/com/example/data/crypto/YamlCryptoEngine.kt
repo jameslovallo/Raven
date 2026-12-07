@@ -20,6 +20,8 @@ import org.yaml.snakeyaml.constructor.SafeConstructor
 data class RavenConfigPayload(
   val accounts: List<AccountItem>,
   val connections: List<LinkedConnection> = emptyList(),
+  val linkedApps: Map<String, String> = emptyMap(),
+  val hasLinkedAppsSection: Boolean = false,
 )
 
 object YamlCryptoEngine {
@@ -38,6 +40,7 @@ object YamlCryptoEngine {
   fun encodeConfigYaml(
     accounts: List<AccountItem>,
     connections: List<LinkedConnection> = emptyList(),
+    linkedApps: Map<String, String> = emptyMap(),
   ): String {
     val accountMaps =
       accounts.map { account ->
@@ -73,6 +76,7 @@ object YamlCryptoEngine {
           "logoBase64" to (conn.logoBase64 ?: ""),
           "logoUrl" to (conn.logoUrl ?: ""),
           "excludedExternalAccountIds" to conn.excludedExternalAccountIds,
+          "permanentlyRemovedExternalAccountIds" to conn.permanentlyRemovedExternalAccountIds,
         )
       }
     val root =
@@ -81,6 +85,7 @@ object YamlCryptoEngine {
         "updatedAtEpochMs" to System.currentTimeMillis(),
         "accounts" to accountMaps,
         "connections" to connectionMaps,
+        "linkedApps" to linkedApps,
       )
     val options =
       DumperOptions().apply {
@@ -163,6 +168,10 @@ object YamlCryptoEngine {
           (entry["excludedExternalAccountIds"] as? List<*>)
             ?.mapNotNull { it?.toString()?.takeIf { value -> value.isNotBlank() } }
             .orEmpty()
+        val permanentlyRemoved =
+          (entry["permanentlyRemovedExternalAccountIds"] as? List<*>)
+            ?.mapNotNull { it?.toString()?.takeIf { value -> value.isNotBlank() } }
+            .orEmpty()
         LinkedConnection(
           id = id,
           provider = provider,
@@ -173,19 +182,39 @@ object YamlCryptoEngine {
           logoBase64 = logoBase64,
           logoUrl = logoUrl,
           excludedExternalAccountIds = excluded,
+          permanentlyRemovedExternalAccountIds = permanentlyRemoved,
         )
       }
 
-    return RavenConfigPayload(accounts = accounts, connections = connections)
+    val hasLinkedAppsSection = parsed.containsKey("linkedApps")
+    val rawLinkedApps = parsed["linkedApps"] as? Map<*, *>
+    val linkedApps =
+      rawLinkedApps
+        ?.entries
+        ?.mapNotNull { (k, v) ->
+          val key = k?.toString()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+          val value = v?.toString() ?: return@mapNotNull null
+          key to value
+        }
+        ?.toMap()
+        .orEmpty()
+
+    return RavenConfigPayload(
+      accounts = accounts,
+      connections = connections,
+      linkedApps = linkedApps,
+      hasLinkedAppsSection = hasLinkedAppsSection,
+    )
   }
 
   fun encryptYamlConfig(
     accounts: List<AccountItem>,
     passphrase: CharArray,
     connections: List<LinkedConnection> = emptyList(),
+    linkedApps: Map<String, String> = emptyMap(),
   ): String {
     require(passphrase.isNotEmpty()) { "Sync passphrase cannot be empty" }
-    val plaintext = encodeConfigYaml(accounts, connections).toByteArray(StandardCharsets.UTF_8)
+    val plaintext = encodeConfigYaml(accounts, connections, linkedApps).toByteArray(StandardCharsets.UTF_8)
     val salt = ByteArray(SALT_BYTES).also { secureRandom.nextBytes(it) }
     val iv = ByteArray(IV_BYTES).also { secureRandom.nextBytes(it) }
     val key = deriveKey(passphrase, salt, DEFAULT_ITERATIONS)

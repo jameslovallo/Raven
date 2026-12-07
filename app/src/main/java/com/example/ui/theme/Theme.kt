@@ -35,6 +35,7 @@ private val DarkColorScheme =
     onSurfaceVariant = RavenOnSurfaceVariantDark,
     outline = RavenOutlineDark,
     outlineVariant = RavenOutlineVariantDark,
+    surfaceContainerLowest = RavenSurfaceContainerLowestDark,
     surfaceContainerLow = RavenSurfaceContainerLowDark,
     surfaceContainer = RavenSurfaceContainerDark,
     surfaceContainerHigh = RavenSurfaceContainerHighDark,
@@ -63,6 +64,7 @@ private val LightColorScheme =
     onSurfaceVariant = RavenOnSurfaceVariantLight,
     outline = RavenOutlineLight,
     outlineVariant = RavenOutlineVariantLight,
+    surfaceContainerLowest = RavenSurfaceContainerLowestLight,
     surfaceContainerLow = RavenSurfaceContainerLowLight,
     surfaceContainer = RavenSurfaceContainerLight,
     surfaceContainerHigh = RavenSurfaceContainerHighLight,
@@ -77,6 +79,42 @@ val RavenShapes =
     large = RoundedCornerShape(28.dp),
     extraLarge = RoundedCornerShape(32.dp),
   )
+
+/**
+ * Provides distinct M3 surface roles for the two-tier layout (Google Messages style) in both
+ * light and dark dynamic themes so cards always contrast clearly against the surface beneath them.
+ */
+object RavenTonalRoles {
+  /** Base canvas behind the top header, top summary area, and Settings screen. */
+  @Composable
+  fun topBackdrop(): androidx.compose.ui.graphics.Color =
+    if (isSystemInDarkTheme()) MaterialTheme.colorScheme.surfaceContainerLowest
+    else MaterialTheme.colorScheme.surfaceContainer
+
+  /** Elevated cards sitting directly on topBackdrop (summary grid cards and settings cards). */
+  @Composable
+  fun topBackdropCard(): androidx.compose.ui.graphics.Color =
+    if (isSystemInDarkTheme()) MaterialTheme.colorScheme.surfaceContainerHigh
+    else MaterialTheme.colorScheme.surfaceContainerLowest
+
+  /** Rounded-top container holding the pager and bottom navigation below the summary grid. */
+  @Composable
+  fun lowerSheet(): androidx.compose.ui.graphics.Color =
+    if (isSystemInDarkTheme()) MaterialTheme.colorScheme.surfaceContainerLow
+    else MaterialTheme.colorScheme.surfaceContainerLowest
+
+  /** Cards sitting inside lowerSheet (institution cards and empty-state card). */
+  @Composable
+  fun lowerSheetCard(): androidx.compose.ui.graphics.Color =
+    if (isSystemInDarkTheme()) MaterialTheme.colorScheme.surfaceContainerHigh
+    else MaterialTheme.colorScheme.surfaceContainer
+
+  /** Elevated controls like the floating bottom capsule nav and top-bar tonal icon buttons. */
+  @Composable
+  fun elevatedControl(): androidx.compose.ui.graphics.Color =
+    if (isSystemInDarkTheme()) MaterialTheme.colorScheme.surfaceContainerHighest
+    else MaterialTheme.colorScheme.surfaceContainerHigh
+}
 
 @Composable
 fun RavenTheme(

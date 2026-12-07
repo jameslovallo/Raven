@@ -49,6 +49,7 @@ data class LinkedConnection(
    * (it was removed, so it must not reappear on the overview).
    */
   val excludedExternalAccountIds: List<String> = emptyList(),
+  val permanentlyRemovedExternalAccountIds: List<String> = emptyList(),
 )
 
 data class AccountItem(

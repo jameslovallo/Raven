@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -46,6 +47,7 @@ enum class PendingDriveAction {
   PUSH,
   PULL,
   CONNECT_ONLY,
+  SYNC_AUTO,
 }
 
 data class RavenUiState(
@@ -128,7 +130,7 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
         @Suppress("UNCHECKED_CAST")
         val linkedApps = values[12] as Map<String, String>
 
-        // Hidden accounts stay in `accounts` (Settings lists them) but are excluded from the overview,
+        // Hidden accounts stay in `accounts` (or restored via backup) but are excluded from the overview,
         // category sums and totals so the numbers match what is shown.
         val visibleAccounts = accounts.visibleOnly()
 
@@ -309,7 +311,9 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
               institutionName = institutionName.trim().ifEmpty { item.institutionName },
               accountLabel = accountLabel.trim(),
               category = category,
-              balanceCents = kotlin.math.abs(balanceCents),
+              balanceCents =
+                if (item.provider == SyncProvider.MANUAL) kotlin.math.abs(balanceCents)
+                else item.balanceCents,
               updatedAtEpochMs = System.currentTimeMillis(),
             )
           } else {
@@ -335,6 +339,71 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
       accountsFlow.value = updated
       repository.savePayload(updated, connectionsFlow.value)
       statusFlow.value = if (hidden) "Account hidden from overview" else "Account shown on overview"
+    }
+  }
+
+  /**
+   * Permanently removes an institution/organization and all of its accounts from Raven and sync.
+   */
+  fun removeOrganization(
+    connectionId: String?,
+    institutionId: String,
+    institutionName: String,
+  ) {
+    viewModelScope.launch {
+      val conn = connectionId?.let { id -> connectionsFlow.value.firstOrNull { it.id == id } }
+      val targetAccounts =
+        accountsFlow.value.filter { account ->
+          if (connectionId != null) {
+            if (conn?.provider == SyncProvider.PLAID) {
+              account.connectionId == connectionId
+            } else {
+              account.connectionId == connectionId &&
+                account.institutionId == institutionId &&
+                account.institutionName.equals(institutionName, ignoreCase = true)
+            }
+          } else {
+            account.connectionId == null &&
+              account.institutionId == institutionId &&
+              account.institutionName.equals(institutionName, ignoreCase = true)
+          }
+        }
+      val removedAccountIds = targetAccounts.mapTo(mutableSetOf()) { it.id }
+      val removedExternalIds = targetAccounts.mapNotNull { it.externalAccountId }.toSet()
+
+      val remainingAccounts = accountsFlow.value.filterNot { it.id in removedAccountIds }
+      val remainingConnections =
+        if (connectionId == null) {
+          connectionsFlow.value
+        } else {
+          val stillHasAccountsForConn = remainingAccounts.any { it.connectionId == connectionId }
+          if (!stillHasAccountsForConn) {
+            connectionsFlow.value.filterNot { it.id == connectionId }
+          } else {
+            connectionsFlow.value.map { existingConn ->
+              if (existingConn.id == connectionId) {
+                existingConn.copy(
+                  permanentlyRemovedExternalAccountIds =
+                    (existingConn.permanentlyRemovedExternalAccountIds + removedExternalIds).distinct()
+                )
+              } else {
+                existingConn
+              }
+            }
+          }
+        }
+
+      removedAccountIds.forEach { PaymentReminders.cancel(getApplication(), it) }
+      val currentLinks = uiState.value.linkedApps
+      val updatedLinks = currentLinks.filterKeys { it !in removedAccountIds }
+      if (updatedLinks != currentLinks) {
+        repository.saveLinkedApps(updatedLinks)
+      }
+
+      accountsFlow.value = remainingAccounts
+      connectionsFlow.value = remainingConnections
+      repository.savePayload(remainingAccounts, remainingConnections)
+      statusFlow.value = "Removed $institutionName"
     }
   }
 
@@ -589,44 +658,200 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
+  /**
+   * Ordered full sync:
+   * 1) Synchronize financial data from live Plaid / SimpleFIN connections.
+   * 2) Synchronize encrypted configuration across configured cross-device targets (local folder / Google Drive).
+   */
   fun refreshLiveBalances() {
-    val activeConnections = connectionsFlow.value
-    if (activeConnections.isEmpty()) {
-      statusFlow.value = "No live Plaid or SimpleFIN connections to refresh"
-      return
-    }
+    if (refreshingFlow.value || syncingFlow.value) return
     viewModelScope.launch {
       refreshingFlow.value = true
       clearMessages()
-      val outcome = repository.refreshLiveConnections(accountsFlow.value, activeConnections)
-      accountsFlow.value = outcome.accounts
-      connectionsFlow.value = outcome.connections
-      refreshingFlow.value = false
-      if (outcome.errors.isEmpty()) {
-        val base = "Refreshed ${outcome.refreshedCount} live connection(s)"
-        statusFlow.value =
-          when (outcome.newAccountCount) {
-            0 -> base
-            1 -> "$base, found 1 new account"
-            else -> "$base, found ${outcome.newAccountCount} new accounts"
+      try {
+        val activeConnections = connectionsFlow.value
+        val syncMeta = repository.syncMetadataFlow.first()
+        val passphrase = repository.getSavedPassphrase()
+        val hasCrossDeviceTarget =
+          !passphrase.isNullOrBlank() &&
+            (syncMeta.localFolderUri != null || syncMeta.driveAuthorized)
+
+        if (activeConnections.isEmpty() && !hasCrossDeviceTarget) {
+          statusFlow.value = "No sync sources configured"
+          return@launch
+        }
+
+        // Step 1: Synchronize financial data first
+        var financialRefreshedCount = 0
+        var financialError: String? = null
+        if (activeConnections.isNotEmpty()) {
+          val outcome = repository.refreshLiveConnections(accountsFlow.value, activeConnections)
+          accountsFlow.value = outcome.accounts
+          connectionsFlow.value = outcome.connections
+          PaymentReminders.syncAll(getApplication(), outcome.accounts)
+          financialRefreshedCount = outcome.refreshedCount
+          financialError = outcome.errors.firstOrNull()
+        }
+
+        // Step 2: Synchronize across devices second
+        var deviceSyncedCount = 0
+        var deviceSyncError: String? = null
+        if (hasCrossDeviceTarget && !passphrase.isNullOrBlank()) {
+          val currentAccounts = accountsFlow.value
+          val currentConnections = connectionsFlow.value
+          val linkedApps = repository.linkedAppsFlow.first()
+
+          if (syncMeta.localFolderUri != null) {
+            repository
+              .pushToLocalFolder(currentAccounts, currentConnections, passphrase, linkedApps)
+              .onSuccess { deviceSyncedCount++ }
+              .onFailure { err -> deviceSyncError = err.message ?: "Local folder sync failed" }
           }
-      } else {
-        errorFlow.value = outcome.errors.first()
+
+          if (syncMeta.driveAuthorized) {
+            repository.driveSyncManager
+              .requestAppDataAuthorization()
+              .onSuccess { outcome ->
+                when (outcome) {
+                  is GoogleDriveAppDataSyncManager.AuthOutcome.Token -> {
+                    repository
+                      .pushToGoogleDrive(
+                        outcome.accessToken,
+                        currentAccounts,
+                        currentConnections,
+                        passphrase,
+                        linkedApps,
+                      )
+                      .onSuccess { deviceSyncedCount++ }
+                      .onFailure { err -> deviceSyncError = err.message ?: "Drive sync failed" }
+                  }
+                  is GoogleDriveAppDataSyncManager.AuthOutcome.NeedsResolution -> {
+                    pendingDriveAction = PendingDriveAction.PUSH
+                    pendingDrivePassphrase = passphrase
+                    resolutionFlow.value = outcome.result
+                  }
+                }
+              }
+              .onFailure { err -> deviceSyncError = err.message ?: "Drive authorization failed" }
+          }
+        }
+
+        val combinedError = financialError ?: deviceSyncError
+        if (combinedError != null) {
+          errorFlow.value = combinedError
+        } else {
+          statusFlow.value =
+            when {
+              financialRefreshedCount > 0 && deviceSyncedCount > 0 ->
+                "Synced accounts & cross-device backup"
+              financialRefreshedCount > 0 ->
+                "Refreshed $financialRefreshedCount live connection(s)"
+              deviceSyncedCount > 0 -> "Cross-device backup synced"
+              else -> "Sync complete"
+            }
+        }
+      } finally {
+        refreshingFlow.value = false
       }
+    }
+  }
+
+  fun setupCrossDeviceSync(passphrase: String) {
+    if (passphrase.isBlank()) {
+      errorFlow.value = "Enter an encryption passphrase"
+      return
+    }
+    viewModelScope.launch {
+      syncingFlow.value = true
+      clearMessages()
+      repository.setPassphrase(passphrase)
+      passphraseHintFlow.value = passphrase
+
+      val syncMeta = repository.syncMetadataFlow.first()
+      val isFreshDevice = accountsFlow.value.isEmpty() && connectionsFlow.value.isEmpty()
+
+      if (syncMeta.localFolderUri != null) {
+        if (isFreshDevice) {
+          val pullResult = repository.pullFromLocalFolder(passphrase)
+          if (pullResult.isSuccess) {
+            val payload = pullResult.getOrThrow()
+            accountsFlow.value = payload.accounts
+            connectionsFlow.value = payload.connections
+            PaymentReminders.syncAll(getApplication(), payload.accounts)
+            statusFlow.value = "Restored ${payload.accounts.size} accounts"
+            syncingFlow.value = false
+            return@launch
+          }
+        }
+        repository
+          .pushToLocalFolder(
+            accountsFlow.value,
+            connectionsFlow.value,
+            passphrase,
+            repository.linkedAppsFlow.first(),
+          )
+          .onSuccess { statusFlow.value = "Sync configured" }
+          .onFailure { err -> errorFlow.value = err.message ?: "Sync setup failed" }
+      } else if (syncMeta.driveAuthorized) {
+        pendingDriveAction = PendingDriveAction.SYNC_AUTO
+        pendingDrivePassphrase = passphrase
+        syncingFlow.value = false
+        startDriveSync(PendingDriveAction.SYNC_AUTO, passphrase)
+        return@launch
+      } else {
+        statusFlow.value = "Sync passphrase saved"
+      }
+      syncingFlow.value = false
     }
   }
 
   fun onLocalFolderPicked(uri: Uri) {
     viewModelScope.launch {
       val folderName = repository.setLocalSyncFolder(uri)
-      statusFlow.value = "Linked folder: $folderName"
+      val passphrase = repository.getSavedPassphrase()
+      if (!passphrase.isNullOrBlank()) {
+        syncingFlow.value = true
+        val isFreshDevice = accountsFlow.value.isEmpty() && connectionsFlow.value.isEmpty()
+        if (isFreshDevice) {
+          val restored = repository.pullFromLocalFolder(passphrase)
+          if (restored.isSuccess) {
+            val payload = restored.getOrThrow()
+            accountsFlow.value = payload.accounts
+            connectionsFlow.value = payload.connections
+            PaymentReminders.syncAll(getApplication(), payload.accounts)
+            statusFlow.value = "Linked $folderName & restored ${payload.accounts.size} accounts"
+            syncingFlow.value = false
+            return@launch
+          }
+        }
+        repository
+          .pushToLocalFolder(
+            accountsFlow.value,
+            connectionsFlow.value,
+            passphrase,
+            repository.linkedAppsFlow.first(),
+          )
+          .onSuccess { statusFlow.value = "Linked & synced to $folderName" }
+          .onFailure { statusFlow.value = "Linked folder: $folderName" }
+        syncingFlow.value = false
+      } else {
+        statusFlow.value = "Linked folder: $folderName"
+      }
     }
   }
 
   fun disconnectLocalFolder() {
     viewModelScope.launch {
       repository.clearLocalSyncFolder()
-      statusFlow.value = "Local folder unlinked"
+      statusFlow.value = "Local folder disconnected"
+    }
+  }
+
+  fun disconnectGoogleDrive() {
+    viewModelScope.launch {
+      repository.clearDriveSync()
+      resolutionFlow.value = null
+      statusFlow.value = "Google Drive disconnected"
     }
   }
 
@@ -641,7 +866,12 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
       repository.setPassphrase(passphrase)
       passphraseHintFlow.value = passphrase
       repository
-        .pushToLocalFolder(accountsFlow.value, connectionsFlow.value, passphrase)
+        .pushToLocalFolder(
+          accountsFlow.value,
+          connectionsFlow.value,
+          passphrase,
+          repository.linkedAppsFlow.first(),
+        )
         .onSuccess { statusFlow.value = "Encrypted YAML exported to local folder" }
         .onFailure { err -> errorFlow.value = err.message ?: "Local export failed" }
       syncingFlow.value = false
@@ -663,6 +893,7 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
         .onSuccess { payload ->
           accountsFlow.value = payload.accounts
           connectionsFlow.value = payload.connections
+          PaymentReminders.syncAll(getApplication(), payload.accounts)
           statusFlow.value = "Imported ${payload.accounts.size} accounts from encrypted YAML"
         }
         .onFailure { err ->
@@ -673,7 +904,10 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun startDriveSync(action: PendingDriveAction, passphrase: String = "") {
-    if (action != PendingDriveAction.CONNECT_ONLY && passphrase.isBlank()) {
+    if (action != PendingDriveAction.CONNECT_ONLY &&
+      action != PendingDriveAction.SYNC_AUTO &&
+      passphrase.isBlank()
+    ) {
       errorFlow.value = "Enter an encryption passphrase first"
       return
     }
@@ -725,7 +959,38 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
     when (pendingDriveAction) {
       PendingDriveAction.CONNECT_ONLY -> {
         repository.markDriveAuthorized(true)
-        statusFlow.value = "Connected to Google Drive AppData folder"
+        statusFlow.value = "Connected to Google Drive"
+      }
+      PendingDriveAction.SYNC_AUTO -> {
+        repository.markDriveAuthorized(true)
+        val pass = pendingDrivePassphrase.ifBlank { repository.getSavedPassphrase().orEmpty() }
+        if (pass.isBlank()) {
+          statusFlow.value = "Connected to Google Drive"
+        } else {
+          val isFreshDevice = accountsFlow.value.isEmpty() && connectionsFlow.value.isEmpty()
+          if (isFreshDevice) {
+            val restored = repository.pullFromGoogleDrive(accessToken, pass)
+            if (restored.isSuccess) {
+              val payload = restored.getOrThrow()
+              accountsFlow.value = payload.accounts
+              connectionsFlow.value = payload.connections
+              PaymentReminders.syncAll(getApplication(), payload.accounts)
+              statusFlow.value = "Restored ${payload.accounts.size} accounts from Google Drive"
+              syncingFlow.value = false
+              return
+            }
+          }
+          repository
+            .pushToGoogleDrive(
+              accessToken,
+              accountsFlow.value,
+              connectionsFlow.value,
+              pass,
+              repository.linkedAppsFlow.first(),
+            )
+            .onSuccess { statusFlow.value = "Connected & synced to Google Drive" }
+            .onFailure { err -> errorFlow.value = err.message ?: "Drive sync failed" }
+        }
       }
       PendingDriveAction.PUSH -> {
         repository
@@ -734,6 +999,7 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
             accountsFlow.value,
             connectionsFlow.value,
             pendingDrivePassphrase,
+            repository.linkedAppsFlow.first(),
           )
           .onSuccess { statusFlow.value = "Encrypted YAML synced to Drive AppData" }
           .onFailure { err -> errorFlow.value = err.message ?: "Drive upload failed" }
@@ -744,6 +1010,7 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
           .onSuccess { payload ->
             accountsFlow.value = payload.accounts
             connectionsFlow.value = payload.connections
+            PaymentReminders.syncAll(getApplication(), payload.accounts)
             statusFlow.value = "Restored ${payload.accounts.size} accounts from Drive AppData"
           }
           .onFailure { err ->

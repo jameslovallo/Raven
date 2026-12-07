@@ -6,6 +6,9 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.PaintFlagsDrawFilter
+import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
 import androidx.compose.runtime.Composable
@@ -16,6 +19,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import com.example.data.model.AccountItem
+import kotlin.math.roundToInt
 
 data class AppInfo(
   val packageName: String,
@@ -24,26 +28,43 @@ data class AppInfo(
 )
 
 /**
- * Renders [drawable] at exactly [sizePx] x [sizePx] device pixels. Rasterising at the size it will be
- * shown (instead of at the icon's intrinsic size and letting Compose rescale it) keeps adaptive and
- * vector icons crisp with no jagged edges. A copy of the drawable is used so its shared bounds are not
- * modified.
+ * Renders [drawable] at [sizePx] x [sizePx] device pixels with anti-aliasing and bitmap filtering.
+ * For [AdaptiveIconDrawable], background and foreground are drawn full-bleed over the safe zone
+ * so clipping to a circle leaves zero OEM mask corners or transparent borders.
  */
 fun drawableToCrispImageBitmap(drawable: Drawable, sizePx: Int): ImageBitmap {
   val size = sizePx.coerceAtLeast(1)
   val target = drawable.constantState?.newDrawable()?.mutate() ?: drawable
   val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
   val canvas = Canvas(bitmap)
+  canvas.drawFilter =
+    PaintFlagsDrawFilter(0, Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+
+  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && target is AdaptiveIconDrawable) {
+    val bg = target.background
+    val fg = target.foreground
+    if (bg != null) {
+      val pad = (size * 0.25f).roundToInt()
+      bg.setBounds(-pad, -pad, size + pad, size + pad)
+      bg.draw(canvas)
+      if (fg != null) {
+        fg.setBounds(-pad, -pad, size + pad, size + pad)
+        fg.draw(canvas)
+      }
+      return bitmap.asImageBitmap()
+    }
+  }
+
   target.setBounds(0, 0, size, size)
   target.draw(canvas)
   return bitmap.asImageBitmap()
 }
 
-/** The launcher icon of [packageName] rendered crisply at [size], or null if it is not installed. */
+/** The launcher icon of [packageName] rendered crisply at high resolution, or null if unavailable. */
 @Composable
 fun rememberAppIconBitmap(packageName: String?, size: Dp): ImageBitmap? {
   val context = LocalContext.current
-  val sizePx = with(LocalDensity.current) { size.roundToPx() }
+  val sizePx = with(LocalDensity.current) { (size.roundToPx() * 2).coerceAtLeast(192) }
   return remember(packageName, sizePx) {
     packageName?.takeIf { it.isNotBlank() }?.let { pkg ->
       runCatching {
@@ -53,10 +74,10 @@ fun rememberAppIconBitmap(packageName: String?, size: Dp): ImageBitmap? {
   }
 }
 
-/** Renders an already-loaded app icon crisply at [size]. */
+/** Renders an already-loaded app icon crisply at high resolution. */
 @Composable
 fun rememberDrawableBitmap(drawable: Drawable, size: Dp): ImageBitmap {
-  val sizePx = with(LocalDensity.current) { size.roundToPx() }
+  val sizePx = with(LocalDensity.current) { (size.roundToPx() * 2).coerceAtLeast(192) }
   return remember(drawable, sizePx) { drawableToCrispImageBitmap(drawable, sizePx) }
 }
 

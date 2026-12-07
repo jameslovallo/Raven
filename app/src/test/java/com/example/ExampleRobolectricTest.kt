@@ -100,6 +100,60 @@ class ExampleRobolectricTest {
   }
 
   @Test
+  fun `encrypted yaml config preserves linkedApps, manual fields, hidden flags, and permanent removals`() {
+    val accounts =
+      listOf(
+        AccountItem(
+          id = "man_1",
+          institutionId = "custom",
+          institutionName = "Local Credit Union",
+          accountLabel = "Auto Loan",
+          category = AccountCategory.LOANS_MORTGAGE,
+          balanceCents = 920000L,
+          provider = SyncProvider.MANUAL,
+          isHidden = true,
+          manualSourceUrl = "https://lcu.example.org/login",
+          balanceLocator = "{\"text\":\"Balance\"}",
+          paymentDayOfMonth = 15,
+        )
+      )
+    val connections =
+      listOf(
+        LinkedConnection(
+          id = "sf_conn_1",
+          provider = SyncProvider.SIMPLEFIN,
+          institutionId = "empower",
+          institutionName = "Empower",
+          credential = "https://u:p@bridge.example/simplefin",
+          permanentlyRemovedExternalAccountIds = listOf("removed_org_acc_1"),
+        )
+      )
+    val linkedApps = mapOf("man_1" to "org.example.lcu")
+
+    val encrypted =
+      YamlCryptoEngine.encryptYamlConfig(
+        accounts = accounts,
+        passphrase = "device-sync-pass".toCharArray(),
+        connections = connections,
+        linkedApps = linkedApps,
+      )
+    val decrypted =
+      YamlCryptoEngine.decryptYamlConfig(encrypted, "device-sync-pass".toCharArray())
+
+    assertTrue(decrypted.hasLinkedAppsSection)
+    assertEquals(linkedApps, decrypted.linkedApps)
+    val restoredAccount = decrypted.accounts.single()
+    assertTrue(restoredAccount.isHidden)
+    assertEquals("https://lcu.example.org/login", restoredAccount.manualSourceUrl)
+    assertEquals("{\"text\":\"Balance\"}", restoredAccount.balanceLocator)
+    assertEquals(15, restoredAccount.paymentDayOfMonth)
+    assertEquals(
+      listOf("removed_org_acc_1"),
+      decrypted.connections.single().permanentlyRemovedExternalAccountIds,
+    )
+  }
+
+  @Test
   fun `simplefin parser maps institutions and categories`() {
     val sampleJson =
       """

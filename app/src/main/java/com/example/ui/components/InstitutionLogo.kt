@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -40,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import coil.size.Size as CoilSize
 import com.example.data.model.InstitutionCatalog
 import com.example.data.model.institutionIconUrl
 
@@ -133,13 +135,18 @@ fun InstitutionLogo(
         ?: institutionIconUrl(InstitutionCatalog.matchByInstitutionName(institutionName)?.domain)
     }
   var remoteLoaded by remember(resolvedUrl) { mutableStateOf(false) }
+  val hasExternalImage = linkedAppBitmap != null || plaidBitmap != null || remoteLoaded
 
   Box(
     modifier =
       modifier
         .size(size)
+        .graphicsLayer {
+          shape = CircleShape
+          clip = true
+        }
         .clip(CircleShape)
-        .background(if (linkedAppBitmap != null || plaidBitmap != null || remoteLoaded) Color.White else bgColor)
+        .background(if (hasExternalImage) Color.Transparent else bgColor)
         .semantics { contentDescription = accessibilityLabel },
     contentAlignment = Alignment.Center,
   ) {
@@ -155,9 +162,9 @@ fun InstitutionLogo(
       Image(
         bitmap = plaidBitmap,
         contentDescription = null,
-        contentScale = ContentScale.Fit,
+        contentScale = ContentScale.Crop,
         filterQuality = FilterQuality.High,
-        modifier = Modifier.fillMaxSize(0.86f),
+        modifier = Modifier.fillMaxSize(),
       )
     } else {
       if (!remoteLoaded) {
@@ -170,15 +177,18 @@ fun InstitutionLogo(
       }
       if (resolvedUrl != null) {
         AsyncImage(
-          model = ImageRequest.Builder(context).data(resolvedUrl).crossfade(true).build(),
+          model =
+            ImageRequest.Builder(context)
+              .data(resolvedUrl)
+              .size(CoilSize.ORIGINAL)
+              .crossfade(true)
+              .build(),
           contentDescription = null,
-          // Fit inside the circle instead of cropping: keeps wordmarks and card logos intact and
-          // avoids the hard, jagged edges that come from scaling square favicons up to fill it.
-          contentScale = ContentScale.Fit,
+          contentScale = ContentScale.Crop,
           filterQuality = FilterQuality.High,
           onSuccess = { remoteLoaded = true },
           onError = { remoteLoaded = false },
-          modifier = Modifier.fillMaxSize(0.8f),
+          modifier = Modifier.fillMaxSize(),
         )
       }
     }

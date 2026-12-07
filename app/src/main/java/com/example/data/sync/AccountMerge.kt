@@ -30,11 +30,13 @@ fun mergeProviderAccounts(
   connectionId: String,
   fetchedAccounts: List<AccountItem>,
   excludedExternalAccountIds: Set<String> = emptySet(),
+  permanentlyRemovedExternalAccountIds: Set<String> = emptySet(),
 ): AccountMergeResult {
   val fetchedByExtId = LinkedHashMap<String, AccountItem>()
   val fetchedWithoutExtId = mutableListOf<AccountItem>()
   for (fresh in fetchedAccounts) {
     val extId = fresh.externalAccountId
+    if (extId != null && extId in permanentlyRemovedExternalAccountIds) continue
     if (extId == null) {
       fetchedWithoutExtId += fresh
     } else {

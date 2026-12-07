@@ -204,4 +204,22 @@ class AccountMergeTest {
     val decoded = YamlCryptoEngine.decodeConfigYaml(yaml)
     assertEquals(listOf("2", "3"), decoded.connections.single().excludedExternalAccountIds)
   }
+
+  @Test
+  fun `permanently removed external accounts are not re-added on sync`() {
+    val existing = listOf(sf("1", balance = 100))
+    val fetched = listOf(sf("1", balance = 150), sf("removed_org_acc", balance = 500))
+
+    val result =
+      mergeProviderAccounts(
+        existingAccounts = existing,
+        connectionId = "sf_a",
+        fetchedAccounts = fetched,
+        permanentlyRemovedExternalAccountIds = setOf("removed_org_acc"),
+      )
+
+    assertEquals(listOf("sf_1"), result.accounts.map { it.id })
+    assertEquals(150, result.accounts.single().balanceCents)
+    assertTrue(result.addedAccounts.isEmpty())
+  }
 }
