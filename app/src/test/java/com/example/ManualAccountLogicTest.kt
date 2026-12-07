@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.core.AccountEditLogic
 import com.example.data.crypto.YamlCryptoEngine
 import com.example.data.manual.BalanceLocator
 import com.example.data.manual.BalanceLocatorBuilder
@@ -8,7 +9,9 @@ import com.example.data.manual.CurrencyParser
 import com.example.data.manual.PaymentReminderSchedule
 import com.example.data.model.AccountCategory
 import com.example.data.model.AccountItem
+import com.example.data.model.ReminderFrequency
 import com.example.data.model.SyncProvider
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
@@ -139,10 +142,87 @@ class ManualAccountLogicTest {
     assertTrue(PaymentReminderSchedule.delayMillis(1, at(2026, 12, 31, 23)) > 0)
   }
 
+  @Test
+  fun `daily, weekly, and monthly schedules advance from anchor date`() {
+    val anchor = LocalDate.of(2027, 1, 31)
+
+    // Future anchor is always respected first
+    assertEquals(
+      at(2027, 1, 31, 9),
+      PaymentReminderSchedule.nextReminder(anchor, ReminderFrequency.DAILY, at(2027, 1, 10, 12)),
+    )
+
+    // Daily repeats every day at 09:00 once anchor passes
+    assertEquals(
+      at(2027, 2, 1, 9),
+      PaymentReminderSchedule.nextReminder(anchor, ReminderFrequency.DAILY, at(2027, 1, 31, 12)),
+    )
+    assertEquals(
+      at(2027, 2, 1, 9),
+      PaymentReminderSchedule.nextReminder(anchor, ReminderFrequency.DAILY, at(2027, 2, 1, 8)),
+    )
+
+    // Weekly steps in 7-day intervals from anchorDate
+    assertEquals(
+      at(2027, 2, 7, 9),
+      PaymentReminderSchedule.nextReminder(anchor, ReminderFrequency.WEEKLY, at(2027, 1, 31, 10)),
+    )
+    assertEquals(
+      at(2027, 2, 14, 9),
+      PaymentReminderSchedule.nextReminder(anchor, ReminderFrequency.WEEKLY, at(2027, 2, 7, 10)),
+    )
+
+    // Monthly clamps Jan 31 -> Feb 28 (non-leap year), then returns to Mar 31
+    assertEquals(
+      at(2027, 2, 28, 9),
+      PaymentReminderSchedule.nextReminder(anchor, ReminderFrequency.MONTHLY, at(2027, 1, 31, 10)),
+    )
+    assertEquals(
+      at(2027, 3, 31, 9),
+      PaymentReminderSchedule.nextReminder(anchor, ReminderFrequency.MONTHLY, at(2027, 2, 28, 10)),
+    )
+  }
+
+  @Test
+  fun `resolveSchedule handles anchor frequency and legacy paymentDayOfMonth`() {
+    val today = LocalDate.of(2026, 12, 6)
+    val modern =
+      AccountItem(
+        id = "m1",
+        institutionId = "custom",
+        institutionName = "Local CU",
+        category = AccountCategory.CHECKING,
+        balanceCents = 0L,
+        provider = SyncProvider.MANUAL,
+        reminderAnchorDate = "2026-12-20",
+        reminderFrequency = ReminderFrequency.WEEKLY,
+      )
+    val resolvedModern = PaymentReminderSchedule.resolveSchedule(modern, today)!!
+    assertEquals(LocalDate.of(2026, 12, 20), resolvedModern.anchorDate)
+    assertEquals(ReminderFrequency.WEEKLY, resolvedModern.frequency)
+
+    val legacy =
+      AccountItem(
+        id = "m2",
+        institutionId = "custom",
+        institutionName = "Card",
+        category = AccountCategory.CREDIT_CARDS,
+        balanceCents = 0L,
+        provider = SyncProvider.MANUAL,
+        paymentDayOfMonth = 15,
+      )
+    val resolvedLegacy = PaymentReminderSchedule.resolveSchedule(legacy, today)!!
+    assertEquals(LocalDate.of(2026, 12, 15), resolvedLegacy.anchorDate)
+    assertEquals(ReminderFrequency.MONTHLY, resolvedLegacy.frequency)
+
+    val synced = modern.copy(provider = SyncProvider.PLAID)
+    assertNull(PaymentReminderSchedule.resolveSchedule(synced, today))
+  }
+
   // --- Storage ---
 
   @Test
-  fun `manual account fields survive yaml roundtrip and old files load without them`() {
+  fun `manual account fields, asset name, and reminder schedule survive yaml roundtrip without image binary`() {
     val account =
       AccountItem(
         id = "m1",
@@ -151,19 +231,95 @@ class ManualAccountLogicTest {
         category = AccountCategory.LOANS_MORTGAGE,
         balanceCents = 1000,
         provider = SyncProvider.MANUAL,
+        logoAssetName = "img_custom_bank.png",
         manualSourceUrl = "https://example.com/accounts",
         balanceLocator = BalanceLocator(listOf("#bal")).toJson(),
         paymentDayOfMonth = 15,
+        reminderAnchorDate = "2026-12-15",
+        reminderFrequency = ReminderFrequency.WEEKLY,
       )
-    val decoded = YamlCryptoEngine.decodeConfigYaml(YamlCryptoEngine.encodeConfigYaml(listOf(account))).accounts.single()
+    val yaml = YamlCryptoEngine.encodeConfigYaml(listOf(account))
+    assertFalse(yaml.contains("iVBORw0KGgo"))
+    val decoded = YamlCryptoEngine.decodeConfigYaml(yaml).accounts.single()
     assertEquals(account.manualSourceUrl, decoded.manualSourceUrl)
     assertEquals(account.balanceLocator, decoded.balanceLocator)
     assertEquals(15, decoded.paymentDayOfMonth)
+    assertEquals("img_custom_bank.png", decoded.logoAssetName)
+    assertEquals("2026-12-15", decoded.reminderAnchorDate)
+    assertEquals(ReminderFrequency.WEEKLY, decoded.reminderFrequency)
 
-    val legacy = account.copy(manualSourceUrl = null, balanceLocator = null, paymentDayOfMonth = null)
+    val legacy =
+      account.copy(
+        logoAssetName = null,
+        manualSourceUrl = null,
+        balanceLocator = null,
+        paymentDayOfMonth = null,
+        reminderAnchorDate = null,
+        reminderFrequency = null,
+      )
     val legacyDecoded = YamlCryptoEngine.decodeConfigYaml(YamlCryptoEngine.encodeConfigYaml(listOf(legacy))).accounts.single()
+    assertNull(legacyDecoded.logoAssetName)
     assertNull(legacyDecoded.manualSourceUrl)
     assertNull(legacyDecoded.balanceLocator)
     assertNull(legacyDecoded.paymentDayOfMonth)
+    assertNull(legacyDecoded.reminderAnchorDate)
+    assertNull(legacyDecoded.reminderFrequency)
+  }
+
+  @Test
+  fun `createManualAccount prefers uploaded logoAssetName over favicon url and wires reminder fields`() {
+    val createdWithAsset =
+      AccountEditLogic.createManualAccount(
+        title = "Neighborhood CU",
+        category = AccountCategory.CHECKING,
+        logoAssetName = "img_123.png",
+        websiteUrl = "https://neighborhood.example.com",
+        reminderDate = LocalDate.of(2026, 12, 10),
+        reminderFrequency = ReminderFrequency.WEEKLY,
+        id = "manual_1",
+      )
+    assertEquals("img_123.png", createdWithAsset.logoAssetName)
+    assertNull(createdWithAsset.logoUrl)
+    assertEquals("2026-12-10", createdWithAsset.reminderAnchorDate)
+    assertEquals(ReminderFrequency.WEEKLY, createdWithAsset.reminderFrequency)
+    assertNull(createdWithAsset.paymentDayOfMonth)
+
+    val createdMonthly =
+      AccountEditLogic.createManualAccount(
+        title = "Auto Loan",
+        category = AccountCategory.LOANS_MORTGAGE,
+        logoAssetName = null,
+        websiteUrl = "https://loan.example.com",
+        reminderDate = LocalDate.of(2026, 12, 22),
+        reminderFrequency = ReminderFrequency.MONTHLY,
+        id = "manual_2",
+      )
+    assertNull(createdMonthly.logoAssetName)
+    assertTrue(createdMonthly.logoUrl?.contains("loan.example.com") == true)
+    assertEquals("2026-12-22", createdMonthly.reminderAnchorDate)
+    assertEquals(ReminderFrequency.MONTHLY, createdMonthly.reminderFrequency)
+    assertEquals(22, createdMonthly.paymentDayOfMonth)
+  }
+
+  @Test
+  fun `manual browser scripts include tap capture, disarm, and TreeWalker locator`() {
+    val capture = com.example.ui.browser.ManualBrowserScripts.CAPTURE
+    assertTrue(capture.contains("__rvPickBalanceTarget"))
+    assertTrue(capture.contains("__ravenPickActive = true"))
+    assertTrue(com.example.ui.browser.ManualBrowserScripts.DISARM_CAPTURE.contains("false"))
+
+    val locate = com.example.ui.browser.ManualBrowserScripts.locate(BalanceLocator(listOf("#bal"), "Current balance", "$#,###.##").toJson())
+    assertTrue(locate.contains("createTreeWalker"))
+    assertTrue(locate.contains("onBalanceText"))
+  }
+
+  @Test
+  fun `last sync timestamp formats never, just now, and older dates`() {
+    val now = 1_700_000_000_000L
+    assertEquals("Never", com.example.core.OrganizationLogic.formatLastSyncTimestamp(null, nowMs = now))
+    assertEquals("Never", com.example.core.OrganizationLogic.formatLastSyncTimestamp(0L, nowMs = now))
+    assertEquals("Just now", com.example.core.OrganizationLogic.formatLastSyncTimestamp(now - 20_000L, nowMs = now))
+    val older = com.example.core.OrganizationLogic.formatLastSyncTimestamp(now - 3_600_000L, nowMs = now)
+    assertTrue(older.isNotBlank() && older != "Never" && older != "Just now")
   }
 }

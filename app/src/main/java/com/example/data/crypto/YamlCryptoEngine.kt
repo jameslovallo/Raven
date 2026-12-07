@@ -4,6 +4,7 @@ import android.util.Base64
 import com.example.data.model.AccountCategory
 import com.example.data.model.AccountItem
 import com.example.data.model.LinkedConnection
+import com.example.data.model.ReminderFrequency
 import com.example.data.model.SyncProvider
 import java.nio.charset.StandardCharsets
 import java.security.SecureRandom
@@ -58,10 +59,13 @@ object YamlCryptoEngine {
           "externalAccountId" to (account.externalAccountId ?: ""),
           "logoBase64" to (account.logoBase64 ?: ""),
           "logoUrl" to (account.logoUrl ?: ""),
+          "logoAssetName" to (account.logoAssetName ?: ""),
           "isHidden" to account.isHidden,
           "manualSourceUrl" to (account.manualSourceUrl ?: ""),
           "balanceLocator" to (account.balanceLocator ?: ""),
           "paymentDayOfMonth" to (account.paymentDayOfMonth ?: 0),
+          "reminderAnchorDate" to (account.reminderAnchorDate ?: ""),
+          "reminderFrequency" to (account.reminderFrequency?.name ?: ""),
         )
       }
     val connectionMaps =
@@ -75,6 +79,7 @@ object YamlCryptoEngine {
           "lastSyncedEpochMs" to conn.lastSyncedEpochMs,
           "logoBase64" to (conn.logoBase64 ?: ""),
           "logoUrl" to (conn.logoUrl ?: ""),
+          "logoAssetName" to (conn.logoAssetName ?: ""),
           "excludedExternalAccountIds" to conn.excludedExternalAccountIds,
           "permanentlyRemovedExternalAccountIds" to conn.permanentlyRemovedExternalAccountIds,
         )
@@ -128,6 +133,13 @@ object YamlCryptoEngine {
         val externalAccountId = entry["externalAccountId"]?.toString()?.takeIf { it.isNotBlank() }
         val logoBase64 = entry["logoBase64"]?.toString()?.takeIf { it.isNotBlank() }
         val logoUrl = entry["logoUrl"]?.toString()?.takeIf { it.isNotBlank() }
+        val logoAssetName = entry["logoAssetName"]?.toString()?.takeIf { it.isNotBlank() }
+        val reminderFrequency =
+          entry["reminderFrequency"]?.toString()?.takeIf { it.isNotBlank() }?.let {
+            runCatching { ReminderFrequency.valueOf(it) }.getOrNull()
+          }
+        val reminderAnchorDate =
+          entry["reminderAnchorDate"]?.toString()?.takeIf { it.isNotBlank() }
         AccountItem(
           id = id,
           institutionId = institutionId,
@@ -142,10 +154,13 @@ object YamlCryptoEngine {
           externalAccountId = externalAccountId,
           logoBase64 = logoBase64,
           logoUrl = logoUrl,
+          logoAssetName = logoAssetName,
           isHidden = entry["isHidden"] as? Boolean ?: false,
           manualSourceUrl = entry["manualSourceUrl"]?.toString()?.takeIf { it.isNotBlank() },
           balanceLocator = entry["balanceLocator"]?.toString()?.takeIf { it.isNotBlank() },
           paymentDayOfMonth = (entry["paymentDayOfMonth"] as? Number)?.toInt()?.takeIf { it in 1..31 },
+          reminderAnchorDate = reminderAnchorDate,
+          reminderFrequency = reminderFrequency,
         )
       }
 
@@ -164,6 +179,7 @@ object YamlCryptoEngine {
           (entry["lastSyncedEpochMs"] as? Number)?.toLong() ?: System.currentTimeMillis()
         val logoBase64 = entry["logoBase64"]?.toString()?.takeIf { it.isNotBlank() }
         val logoUrl = entry["logoUrl"]?.toString()?.takeIf { it.isNotBlank() }
+        val logoAssetName = entry["logoAssetName"]?.toString()?.takeIf { it.isNotBlank() }
         val excluded =
           (entry["excludedExternalAccountIds"] as? List<*>)
             ?.mapNotNull { it?.toString()?.takeIf { value -> value.isNotBlank() } }
@@ -181,6 +197,7 @@ object YamlCryptoEngine {
           lastSyncedEpochMs = lastSynced,
           logoBase64 = logoBase64,
           logoUrl = logoUrl,
+          logoAssetName = logoAssetName,
           excludedExternalAccountIds = excluded,
           permanentlyRemovedExternalAccountIds = permanentlyRemoved,
         )

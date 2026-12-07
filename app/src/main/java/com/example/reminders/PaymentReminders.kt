@@ -21,35 +21,39 @@ import com.example.MainActivity
 import com.example.R
 import com.example.data.manual.PaymentReminderSchedule
 import com.example.data.model.AccountItem
-import com.example.data.model.SyncProvider
+import com.example.data.model.ReminderFrequency
+import java.time.LocalDate
 import java.util.concurrent.TimeUnit
 
-/** Schedules a monthly "check your balance" reminder per manual account with a payment day. */
+/** Schedules a "sync your balance" reminder per manual account with a reminder date & cadence. */
 object PaymentReminders {
   const val EXTRA_OPEN_MANUAL_ACCOUNT = "com.example.extra.OPEN_MANUAL_ACCOUNT"
   private const val CHANNEL_ID = "payment_reminders"
   private const val KEY_ACCOUNT_ID = "account_id"
   private const val KEY_ACCOUNT_NAME = "account_name"
+  private const val KEY_ANCHOR_DATE = "anchor_date"
+  private const val KEY_FREQUENCY = "frequency"
   private const val KEY_DAY = "day"
 
   private fun workName(accountId: String) = "payment_reminder_$accountId"
 
   fun schedule(context: Context, account: AccountItem, replace: Boolean = true) {
-    val day = account.paymentDayOfMonth
-    if (account.provider != SyncProvider.MANUAL || day == null) {
+    val schedule = PaymentReminderSchedule.resolveSchedule(account)
+    if (schedule == null) {
       cancel(context, account.id)
       return
     }
     enqueue(
-      context,
-      account.id,
-      account.accountLabel.ifBlank { account.institutionName },
-      day,
-      if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
+      context = context,
+      accountId = account.id,
+      name = account.accountLabel.ifBlank { account.institutionName },
+      anchorDate = schedule.anchorDate,
+      frequency = schedule.frequency,
+      policy = if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
     )
   }
 
-  /** Makes sure every manual account with a payment day has a pending reminder (app start/import). */
+  /** Makes sure every manual account with a schedule has a pending reminder (app start/import). */
   fun syncAll(context: Context, accounts: List<AccountItem>) {
     accounts.forEach { schedule(context, it, replace = false) }
   }
@@ -62,20 +66,26 @@ object PaymentReminders {
     context: Context,
     accountId: String,
     name: String,
-    day: Int,
+    anchorDate: LocalDate,
+    frequency: ReminderFrequency,
     policy: ExistingWorkPolicy,
   ) {
+    val delayMs =
+      PaymentReminderSchedule.delayMillis(anchorDate = anchorDate, frequency = frequency)
+        .coerceAtLeast(1_000L)
     val request =
       OneTimeWorkRequestBuilder<PaymentReminderWorker>()
-        .setInitialDelay(PaymentReminderSchedule.delayMillis(day), TimeUnit.MILLISECONDS)
-        .setInputData(workDataOf(KEY_ACCOUNT_ID to accountId, KEY_ACCOUNT_NAME to name, KEY_DAY to day))
+        .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
+        .setInputData(
+          workDataOf(
+            KEY_ACCOUNT_ID to accountId,
+            KEY_ACCOUNT_NAME to name,
+            KEY_ANCHOR_DATE to anchorDate.toString(),
+            KEY_FREQUENCY to frequency.name,
+          )
+        )
         .build()
-    WorkManager.getInstance(context)
-      .enqueueUniqueWork(
-        workName(accountId),
-        policy,
-        request,
-      )
+    WorkManager.getInstance(context).enqueueUniqueWork(workName(accountId), policy, request)
   }
 
   fun canPostNotifications(context: Context): Boolean =
@@ -87,7 +97,7 @@ object PaymentReminders {
     if (!canPostNotifications(context)) return
     val manager = context.getSystemService(NotificationManager::class.java)
     manager.createNotificationChannel(
-      NotificationChannel(CHANNEL_ID, "Payment reminders", NotificationManager.IMPORTANCE_DEFAULT)
+      NotificationChannel(CHANNEL_ID, "Balance reminders", NotificationManager.IMPORTANCE_DEFAULT)
     )
     val intent =
       Intent(context, MainActivity::class.java).apply {
@@ -104,8 +114,8 @@ object PaymentReminders {
     val notification =
       NotificationCompat.Builder(context, CHANNEL_ID)
         .setSmallIcon(R.drawable.ic_launcher_monochrome)
-        .setContentTitle("$name payment day")
-        .setContentText("Tap to open the website and update your balance.")
+        .setContentTitle("Sync $name")
+        .setContentText("Tap to open the account and update your balance.")
         .setContentIntent(pending)
         .setAutoCancel(true)
         .build()
@@ -117,11 +127,37 @@ object PaymentReminders {
     override suspend fun doWork(): Result {
       val accountId = inputData.getString(KEY_ACCOUNT_ID) ?: return Result.failure()
       val name = inputData.getString(KEY_ACCOUNT_NAME).orEmpty().ifBlank { "Account" }
-      val day = inputData.getInt(KEY_DAY, 0)
       showNotification(applicationContext, accountId, name)
-      // Queue next month's reminder behind this one (APPEND so this running work isn't cancelled).
-      if (day in 1..31) {
-        enqueue(applicationContext, accountId, name, day, ExistingWorkPolicy.APPEND_OR_REPLACE)
+
+      val anchorStr = inputData.getString(KEY_ANCHOR_DATE)
+      val freqStr = inputData.getString(KEY_FREQUENCY)
+      val anchor = anchorStr?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+      val freq = freqStr?.let { runCatching { ReminderFrequency.valueOf(it) }.getOrNull() }
+
+      if (anchor != null && freq != null) {
+        enqueue(
+          context = applicationContext,
+          accountId = accountId,
+          name = name,
+          anchorDate = anchor,
+          frequency = freq,
+          policy = ExistingWorkPolicy.APPEND_OR_REPLACE,
+        )
+      } else {
+        val legacyDay = inputData.getInt(KEY_DAY, 0)
+        if (legacyDay in 1..31) {
+          val today = LocalDate.now()
+          val nextMonth = java.time.YearMonth.from(today)
+          val anchorFallback = nextMonth.atDay(legacyDay.coerceAtMost(nextMonth.lengthOfMonth()))
+          enqueue(
+            context = applicationContext,
+            accountId = accountId,
+            name = name,
+            anchorDate = anchorFallback,
+            frequency = ReminderFrequency.MONTHLY,
+            policy = ExistingWorkPolicy.APPEND_OR_REPLACE,
+          )
+        }
       }
       return Result.success()
     }

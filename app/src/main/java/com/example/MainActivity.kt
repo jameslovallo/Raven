@@ -14,14 +14,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.model.SyncProvider
+import com.example.core.PendingDriveAction
 import com.example.reminders.PaymentReminders
-import com.example.ui.PendingDriveAction
 import com.example.ui.RavenViewModel
 import com.example.ui.browser.ManualBrowserScreen
 import com.example.ui.screens.DashboardScreen
@@ -125,6 +126,7 @@ class MainActivity : ComponentActivity() {
             onAddManualAccount = viewModel::addManualAccount,
             onUpdateAccount = viewModel::updateAccount,
             onSetAccountHidden = viewModel::setAccountHidden,
+            onRenameOrganization = viewModel::renameOrganization,
             onRemoveOrganization = viewModel::removeOrganization,
             onSetupSync = viewModel::setupCrossDeviceSync,
             onPickLocalFolder = { folderPickerLauncher.launch(null) },
@@ -146,14 +148,16 @@ class MainActivity : ComponentActivity() {
             onSaveManualSettings = viewModel::updateManualAccountSettings,
           )
           manualBrowserRequest?.takeIf { !uiState.isLoading }?.let { request ->
-            val account = request.accountId?.let { id -> uiState.accounts.firstOrNull { it.id == id } }
-            ManualBrowserScreen(
-              account = account,
-              manualAccounts = uiState.accounts.filter { it.provider == SyncProvider.MANUAL },
-              onClose = viewModel::closeManualBrowser,
-              onCaptured = viewModel::saveManualCapture,
-              onBalanceDetected = viewModel::applyDetectedBalance,
-            )
+            key(request.accountId ?: "new_manual") {
+              val account = request.accountId?.let { id -> uiState.accounts.firstOrNull { it.id == id } }
+              ManualBrowserScreen(
+                account = account,
+                manualAccounts = uiState.accounts.filter { it.provider == SyncProvider.MANUAL },
+                onClose = viewModel::closeManualBrowser,
+                onCaptured = viewModel::saveManualCapture,
+                onBalanceDetected = viewModel::applyDetectedBalance,
+              )
+            }
           }
         }
       }

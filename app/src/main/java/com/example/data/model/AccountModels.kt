@@ -13,7 +13,7 @@ enum class AccountCategory(
   CHECKING("Checking", 0, false),
   SAVINGS("Savings", 1, false),
   CREDIT_CARDS("Credit Cards", 2, true),
-  LOANS_MORTGAGE("Loans & Mortgage", 3, true),
+  LOANS_MORTGAGE("Loans", 3, true),
   RETIREMENT("Retirement", 4, false),
 }
 
@@ -21,6 +21,12 @@ enum class SyncProvider {
   MANUAL,
   PLAID,
   SIMPLEFIN,
+}
+
+enum class ReminderFrequency(val displayName: String) {
+  DAILY("Daily"),
+  WEEKLY("Weekly"),
+  MONTHLY("Monthly"),
 }
 
 data class InstitutionBrand(
@@ -43,6 +49,7 @@ data class LinkedConnection(
   val lastSyncedEpochMs: Long = System.currentTimeMillis(),
   val logoBase64: String? = null,
   val logoUrl: String? = null,
+  val logoAssetName: String? = null,
   /**
    * Legacy: provider account ids the user removed from Raven before accounts could be hidden. If the
    * provider returns one of these and it is not stored locally, it is re-added as a hidden account
@@ -66,6 +73,8 @@ data class AccountItem(
   val externalAccountId: String? = null,
   val logoBase64: String? = null,
   val logoUrl: String? = null,
+  /** Relative filename of a static unencrypted image asset stored in app assets & sync dir. */
+  val logoAssetName: String? = null,
   /** Hidden accounts stay in Raven (and keep syncing) but are left out of the overview and totals. */
   val isHidden: Boolean = false,
   /** Manual accounts: website where the balance is shown (opened in the in-app browser). */
@@ -74,6 +83,10 @@ data class AccountItem(
   val balanceLocator: String? = null,
   /** Manual accounts: day of month (1-31) to be reminded to check the balance, or null. */
   val paymentDayOfMonth: Int? = null,
+  /** Manual accounts: anchor date (ISO YYYY-MM-DD) for balance sync reminders. */
+  val reminderAnchorDate: String? = null,
+  /** Manual accounts: cadence (Daily, Weekly, Monthly) for balance sync reminders. */
+  val reminderFrequency: ReminderFrequency? = null,
 )
 
 data class CategoryGroup(
@@ -94,7 +107,7 @@ enum class DashboardSection(
   BANKING("Banking", "Banking", listOf(AccountCategory.CHECKING, AccountCategory.SAVINGS)),
   RETIREMENT("Retirement", "Retirement", listOf(AccountCategory.RETIREMENT)),
   CREDIT_CARDS("Credit Cards", "Credit Cards", listOf(AccountCategory.CREDIT_CARDS)),
-  LOANS_MORTGAGE("Loans & Mortgage", "Loans", listOf(AccountCategory.LOANS_MORTGAGE)),
+  LOANS_MORTGAGE("Loans", "Loans", listOf(AccountCategory.LOANS_MORTGAGE)),
   ;
 
   fun totalCents(groupsByCategory: Map<AccountCategory, CategoryGroup>): Long =

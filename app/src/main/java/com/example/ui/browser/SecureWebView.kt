@@ -3,7 +3,10 @@ package com.example.ui.browser
 import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
+import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -16,6 +19,11 @@ import android.webkit.WebViewClient
 @SuppressLint("SetJavaScriptEnabled")
 fun createSecureWebView(context: Context): WebView =
   WebView(context).apply {
+    layoutParams =
+      ViewGroup.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.MATCH_PARENT,
+      )
     settings.javaScriptEnabled = true
     settings.domStorageEnabled = true
     settings.allowFileAccess = false
@@ -23,7 +31,7 @@ fun createSecureWebView(context: Context): WebView =
     settings.setGeolocationEnabled(false)
     settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
     settings.setSupportMultipleWindows(false)
-    settings.javaScriptCanOpenWindowsAutomatically = false
+    settings.javaScriptCanOpenWindowsAutomatically = true
     settings.builtInZoomControls = true
     settings.displayZoomControls = false
     val cookies = CookieManager.getInstance()
@@ -51,6 +59,7 @@ fun normalizeTypedUrl(input: String): String? {
 open class SecureWebViewClient(
   private val onPageStarted: (String) -> Unit = {},
   private val onPageFinished: (WebView, String) -> Unit,
+  private val onPageError: (WebView) -> Unit = {},
 ) : WebViewClient() {
   override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
     !isAllowedWebUrl(request.url.toString())
@@ -59,8 +68,31 @@ open class SecureWebViewClient(
     onPageStarted(url)
   }
 
+  override fun onPageCommitVisible(view: WebView, url: String) {
+    onPageFinished(view, url)
+  }
+
   override fun onPageFinished(view: WebView, url: String) {
     CookieManager.getInstance().flush()
     onPageFinished(view, url)
   }
+
+  override fun onReceivedError(
+    view: WebView,
+    request: WebResourceRequest,
+    error: WebResourceError,
+  ) {
+    if (request.isForMainFrame) {
+      onPageError(view)
+    }
+  }
 }
+
+fun createSecureWebChromeClient(
+  onProgressChanged: (Int) -> Unit,
+): WebChromeClient =
+  object : WebChromeClient() {
+    override fun onProgressChanged(view: WebView?, newProgress: Int) {
+      onProgressChanged(newProgress)
+    }
+  }

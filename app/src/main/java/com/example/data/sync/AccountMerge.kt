@@ -57,6 +57,7 @@ fun mergeProviderAccounts(
       if (fresh != null && usedExtIds.add(extId!!)) {
         fresh.copy(
           id = prior.id,
+          institutionName = prior.institutionName.ifBlank { fresh.institutionName },
           category = prior.category,
           isHidden = prior.isHidden,
           accountLabel = prior.accountLabel.ifBlank { fresh.accountLabel },

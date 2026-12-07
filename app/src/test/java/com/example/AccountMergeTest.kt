@@ -222,4 +222,16 @@ class AccountMergeTest {
     assertEquals(150, result.accounts.single().balanceCents)
     assertTrue(result.addedAccounts.isEmpty())
   }
+
+  @Test
+  fun `custom institution display name is preserved across live sync refreshes`() {
+    val existing = listOf(sf("1", balance = 100).copy(institutionName = "My Custom Bank"))
+    val fetched = listOf(sf("1", balance = 420).copy(institutionName = "Provider Bank Inc."))
+
+    val result = mergeProviderAccounts(existing, "sf_a", fetched)
+
+    val merged = result.accounts.single()
+    assertEquals("My Custom Bank", merged.institutionName)
+    assertEquals(420, merged.balanceCents)
+  }
 }

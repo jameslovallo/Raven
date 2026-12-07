@@ -99,6 +99,8 @@ fun InstitutionLogo(
   accessibilityLabel: String = institutionName,
   logoBase64: String? = null,
   logoUrl: String? = null,
+  logoAssetName: String? = null,
+  overrideImageModel: Any? = null,
   linkedPackageName: String? = null,
 ) {
   val context = LocalContext.current
@@ -128,13 +130,19 @@ fun InstitutionLogo(
       }
     }
 
-  val resolvedUrl =
-    remember(logoUrl, brand?.domain, institutionName) {
-      logoUrl?.takeIf { it.isNotBlank() }
+  val localAssetFile =
+    remember(logoAssetName) {
+      com.example.data.sync.InstitutionAssetStore.resolveAssetFile(context, logoAssetName)
+    }
+  val resolvedModel: Any? =
+    remember(overrideImageModel, localAssetFile, logoUrl, brand?.domain, institutionName) {
+      overrideImageModel
+        ?: localAssetFile
+        ?: logoUrl?.takeIf { it.isNotBlank() }
         ?: institutionIconUrl(brand?.domain)
         ?: institutionIconUrl(InstitutionCatalog.matchByInstitutionName(institutionName)?.domain)
     }
-  var remoteLoaded by remember(resolvedUrl) { mutableStateOf(false) }
+  var remoteLoaded by remember(resolvedModel) { mutableStateOf(false) }
   val hasExternalImage = linkedAppBitmap != null || plaidBitmap != null || remoteLoaded
 
   Box(
@@ -175,11 +183,11 @@ fun InstitutionLogo(
           fgColor = fgColor,
         )
       }
-      if (resolvedUrl != null) {
+      if (resolvedModel != null) {
         AsyncImage(
           model =
             ImageRequest.Builder(context)
-              .data(resolvedUrl)
+              .data(resolvedModel)
               .size(CoilSize.ORIGINAL)
               .crossfade(true)
               .build(),

@@ -4,106 +4,62 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.rounded.AutoFixHigh
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilledIconToggleButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.data.manual.BalanceLocator
 import com.example.data.manual.BalanceLocatorBuilder
 import com.example.data.manual.CapturedElement
 import com.example.data.manual.CurrencyParser
-import com.example.data.model.AccountCategory
 import com.example.data.model.AccountItem
 import com.example.data.model.formatCurrencyCents
 import org.json.JSONObject
 
-/** What the user chose to do with a balance captured with the magic wand. */
-sealed interface ManualCaptureTarget {
-  data class NewAccount(
-    val institutionName: String,
-    val accountLabel: String,
-    val category: AccountCategory,
-  ) : ManualCaptureTarget
-
-  data class Existing(val accountId: String) : ManualCaptureTarget
+private class WebViewRef {
+  var instance: WebView? = null
 }
-
-data class ManualCapture(
-  val pageUrl: String,
-  /** Null when the copied text could not be located in the page (no automatic updates). */
-  val locator: BalanceLocator?,
-  val balanceCents: Long,
-  val target: ManualCaptureTarget,
-)
-
-private data class PendingCapture(
-  val pageUrl: String,
-  val pageTitle: String,
-  val locator: BalanceLocator?,
-  val copiedText: String,
-)
 
 /**
  * Full-screen in-app browser for manual accounts. With [account] set it opens that account's saved
- * website and, when a balance location is saved, reads and updates the balance after every page load.
- * The magic wand captures a new balance location from the next text the user copies.
+ * website and, when a balance location is saved, scrapes and updates the balance automatically
+ * whenever the element containing the balance appears on the page.
  */
 @Composable
 fun ManualBrowserScreen(
@@ -114,32 +70,39 @@ fun ManualBrowserScreen(
   onBalanceDetected: (accountId: String, cents: Long) -> Unit,
 ) {
   val context = LocalContext.current
+  val focusManager = LocalFocusManager.current
   val mainHandler = remember { Handler(Looper.getMainLooper()) }
   val startUrl = account?.manualSourceUrl
   val locator = remember(account?.balanceLocator) { BalanceLocator.fromJson(account?.balanceLocator) }
 
-  var urlField by remember { mutableStateOf(startUrl.orEmpty()) }
+  var urlField by remember(account?.id) { mutableStateOf(startUrl.orEmpty()) }
   var canGoBack by remember { mutableStateOf(false) }
   var canGoForward by remember { mutableStateOf(false) }
   var isLoading by remember { mutableStateOf(false) }
+  var loadProgress by remember { mutableIntStateOf(0) }
   var wandArmed by remember { mutableStateOf(false) }
   var pending by remember { mutableStateOf<PendingCapture?>(null) }
-  var detectedCents by remember { mutableStateOf<Long?>(null) }
-  var webView by remember { mutableStateOf<WebView?>(null) }
+  var detectedCents by remember(account?.id) { mutableStateOf<Long?>(null) }
+  val webViewRef = remember { WebViewRef() }
 
   val currentAccount by rememberUpdatedState(account)
   val currentWandArmed by rememberUpdatedState(wandArmed)
+  val currentPending by rememberUpdatedState(pending)
   val currentLocator by rememberUpdatedState(locator)
 
   fun handleCapturedJson(json: String) {
+    if (currentPending != null) return
     val obj = runCatching { JSONObject(json) }.getOrNull() ?: return
     val copied = obj.optString("copiedText").trim()
-    val view = webView ?: return
+    val view = webViewRef.instance ?: return
     if (copied.isEmpty()) {
-      // Copy buttons often use the clipboard API without a selection; read the clipboard instead.
       mainHandler.postDelayed({
-        val clip = readClipboardText(context)
-        if (!clip.isNullOrBlank()) view.evaluateJavascript(ManualBrowserScripts.findByText(clip), null)
+        if (currentWandArmed && currentPending == null) {
+          val clip = readClipboardText(context)
+          if (!clip.isNullOrBlank()) {
+            view.evaluateJavascript(ManualBrowserScripts.findByText(clip), null)
+          }
+        }
       }, 250)
       return
     }
@@ -172,7 +135,11 @@ fun ManualBrowserScreen(
     object {
       @JavascriptInterface
       fun onCopied(json: String) {
-        mainHandler.post { if (currentWandArmed) handleCapturedJson(json) }
+        mainHandler.post {
+          if (currentWandArmed && currentPending == null) {
+            handleCapturedJson(json)
+          }
+        }
       }
 
       @JavascriptInterface
@@ -191,16 +158,17 @@ fun ManualBrowserScreen(
     }
   }
 
-  // Fallback for copies that don't fire a DOM copy event (e.g. long-press menu in some sites).
   DisposableEffect(wandArmed) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     val listener =
       ClipboardManager.OnPrimaryClipChangedListener {
-        if (!wandArmed || pending != null) return@OnPrimaryClipChangedListener
+        if (!currentWandArmed || currentPending != null) return@OnPrimaryClipChangedListener
         mainHandler.postDelayed({
-          if (wandArmed && pending == null) {
+          if (currentWandArmed && currentPending == null) {
             val clip = readClipboardText(context)
-            if (!clip.isNullOrBlank()) webView?.evaluateJavascript(ManualBrowserScripts.findByText(clip), null)
+            if (!clip.isNullOrBlank()) {
+              webViewRef.instance?.evaluateJavascript(ManualBrowserScripts.findByText(clip), null)
+            }
           }
         }, 400)
       }
@@ -208,50 +176,53 @@ fun ManualBrowserScreen(
     onDispose { clipboard.removePrimaryClipChangedListener(listener) }
   }
 
-  DisposableEffect(Unit) {
-    onDispose {
-      CookieManager.getInstance().flush()
-      webView?.destroy()
+  LaunchedEffect(locator) {
+    val saved = locator ?: return@LaunchedEffect
+    val view = webViewRef.instance ?: return@LaunchedEffect
+    if (!view.url.isNullOrBlank() && (saved.selectors.isNotEmpty() || saved.labelText != null)) {
+      view.evaluateJavascript(ManualBrowserScripts.locate(saved.toJson()), null)
     }
   }
 
-  // Drawn in the activity window (not a Dialog) so the edge-to-edge window insets are reported
-  // correctly: the top bar sits below the status bar, the page ends above the navigation bar, and the
-  // IME is accounted for. System bar icon colours follow the app theme, same as the dashboard.
   BackHandler {
-    val view = webView
-    if (view != null && view.canGoBack()) view.goBack() else onClose()
+    val view = webViewRef.instance
+    if (view != null && view.canGoBack()) {
+      view.goBack()
+    } else {
+      onClose()
+    }
   }
-  Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+
+  Box(modifier = Modifier.fillMaxSize()) {
+    Box(
+      modifier =
+        Modifier.fillMaxSize()
+          .background(MaterialTheme.colorScheme.surface)
+          .clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+            onClick = {},
+          )
+    )
+
     Column(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-      Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        IconButton(onClick = onClose, modifier = Modifier.testTag("browser_close")) {
-          Icon(Icons.Rounded.Close, contentDescription = "Close")
-        }
-        IconButton(onClick = { webView?.goBack() }, enabled = canGoBack) {
-          Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-        }
-        IconButton(onClick = { webView?.goForward() }, enabled = canGoForward) {
-          Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "Forward")
-        }
-        IconButton(onClick = { webView?.reload() }) {
-          Icon(Icons.Rounded.Refresh, contentDescription = "Reload")
-        }
-        Spacer(modifier = Modifier.weight(1f))
-        FilledIconToggleButton(
-          checked = wandArmed,
-          onCheckedChange = { armed ->
-            wandArmed = armed
-            if (armed) webView?.evaluateJavascript(ManualBrowserScripts.CAPTURE, null)
-          },
-          modifier = Modifier.testTag("browser_magic_wand"),
-        ) {
-          Icon(Icons.Rounded.AutoFixHigh, contentDescription = "Capture balance")
-        }
-      }
+      BrowserToolbar(
+        canGoBack = canGoBack,
+        canGoForward = canGoForward,
+        wandArmed = wandArmed,
+        onClose = onClose,
+        onBack = { webViewRef.instance?.goBack() },
+        onForward = { webViewRef.instance?.goForward() },
+        onReload = { webViewRef.instance?.reload() },
+        onToggleWand = {
+          val nextArmed = !wandArmed
+          wandArmed = nextArmed
+          val script =
+            if (nextArmed) ManualBrowserScripts.CAPTURE else ManualBrowserScripts.DISARM_CAPTURE
+          webViewRef.instance?.evaluateJavascript(script, null)
+        },
+      )
+
       OutlinedTextField(
         value = urlField,
         onValueChange = { urlField = it },
@@ -260,54 +231,92 @@ fun ManualBrowserScreen(
         shape = RoundedCornerShape(16.dp),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
         keyboardActions =
-          KeyboardActions(onGo = { normalizeTypedUrl(urlField)?.let { webView?.loadUrl(it) } }),
+          KeyboardActions(
+            onGo = {
+              focusManager.clearFocus()
+              normalizeTypedUrl(urlField)?.let { webViewRef.instance?.loadUrl(it) }
+            }
+          ),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).testTag("browser_url_bar"),
       )
+
       if (isLoading) {
-        LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+        LinearProgressIndicator(
+          progress = { (loadProgress / 100f).coerceIn(0.05f, 1f) },
+          modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+        )
       }
+
       BrowserHint(
         text =
           when {
-            wandArmed -> "Select your balance on the page and copy it."
+            wandArmed -> "Tap your balance on the page, or select and copy it."
             detectedCents != null ->
               "Balance updated: ${formatCurrencyCents(detectedCents!!)}"
             account != null && startUrl.isNullOrBlank() ->
-              "Enter the website for ${account.accountLabel.ifBlank { account.institutionName }}, log in, then tap the wand and copy your balance."
+              "Enter the website for ${account.accountLabel.ifBlank { account.institutionName }}, log in, then tap Pick balance."
             account != null && locator == null ->
-              "Log in, then tap the wand and copy your balance so Raven can read it next time."
-            account != null -> "Log in if needed. Raven will read your balance automatically."
-            else -> "Go to your account's website and log in, then tap the wand and copy your balance."
+              "Log in, then tap Pick balance and tap your balance."
+            account != null -> "Log in if needed — balance updates automatically when visible."
+            else -> "Log in to your account, then tap Pick balance and tap your balance."
           },
         success = detectedCents != null && !wandArmed,
       )
+
       AndroidView(
         modifier = Modifier.fillMaxWidth().weight(1f),
         factory = { ctx ->
           createSecureWebView(ctx).apply {
             addJavascriptInterface(bridge, ManualBrowserScripts.BRIDGE_NAME)
+            webChromeClient =
+              createSecureWebChromeClient(
+                onProgressChanged = { progress ->
+                  loadProgress = progress
+                  if (progress >= 100) {
+                    isLoading = false
+                    canGoBack = canGoBack()
+                    canGoForward = canGoForward()
+                  }
+                }
+              )
             webViewClient =
               SecureWebViewClient(
                 onPageStarted = { url ->
                   isLoading = true
+                  loadProgress = 10
                   urlField = url
                 },
                 onPageFinished = { view, url ->
                   isLoading = false
+                  loadProgress = 100
                   urlField = url
                   canGoBack = view.canGoBack()
                   canGoForward = view.canGoForward()
-                  if (currentWandArmed) view.evaluateJavascript(ManualBrowserScripts.CAPTURE, null)
+                  if (currentWandArmed) {
+                    view.evaluateJavascript(ManualBrowserScripts.CAPTURE, null)
+                  }
                   currentLocator?.let { saved ->
                     if (saved.selectors.isNotEmpty() || saved.labelText != null) {
                       view.evaluateJavascript(ManualBrowserScripts.locate(saved.toJson()), null)
                     }
                   }
                 },
+                onPageError = { view ->
+                  isLoading = false
+                  canGoBack = view.canGoBack()
+                  canGoForward = view.canGoForward()
+                },
               )
+            webViewRef.instance = this
             startUrl?.takeIf { isAllowedWebUrl(it) }?.let { loadUrl(it) }
-            webView = this
           }
+        },
+        onRelease = { view ->
+          webViewRef.instance = null
+          view.stopLoading()
+          CookieManager.getInstance().flush()
+          (view.parent as? ViewGroup)?.removeView(view)
+          view.destroy()
         },
       )
     }
@@ -333,141 +342,4 @@ fun ManualBrowserScreen(
       },
     )
   }
-}
-
-@Composable
-private fun BrowserHint(text: String, success: Boolean) {
-  Surface(
-    color =
-      if (success) MaterialTheme.colorScheme.primaryContainer
-      else MaterialTheme.colorScheme.surfaceContainerHigh,
-    shape = RoundedCornerShape(12.dp),
-    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-  ) {
-    Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-      if (success) {
-        Icon(
-          Icons.Rounded.CheckCircle,
-          contentDescription = null,
-          tint = MaterialTheme.colorScheme.primary,
-          modifier = Modifier.size(18.dp),
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-      }
-      Text(text = text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("browser_hint"))
-    }
-  }
-}
-
-@Composable
-private fun CaptureDialog(
-  capture: PendingCapture,
-  account: AccountItem?,
-  manualAccounts: List<AccountItem>,
-  onDismiss: () -> Unit,
-  onConfirm: (cents: Long, target: ManualCaptureTarget) -> Unit,
-) {
-  val parsed = remember(capture.copiedText) { CurrencyParser.parse(capture.copiedText) }
-  var amountInput by remember {
-    mutableStateOf(parsed?.let { String.format(java.util.Locale.US, "%.2f", it.cents / 100.0) }.orEmpty())
-  }
-  var attachToId by remember { mutableStateOf(account?.id) }
-  val host = remember(capture.pageUrl) { runCatching { java.net.URI(capture.pageUrl).host }.getOrNull().orEmpty().removePrefix("www.") }
-  var institutionName by remember { mutableStateOf(capture.pageTitle.take(40).ifBlank { host }) }
-  var accountLabel by remember { mutableStateOf("") }
-  var category by remember { mutableStateOf(AccountCategory.CHECKING) }
-  val cents = amountInput.trim().toDoubleOrNull()?.let { kotlin.math.round(kotlin.math.abs(it) * 100).toLong() }
-
-  AlertDialog(
-    onDismissRequest = onDismiss,
-    title = { Text("Use this as the balance?") },
-    text = {
-      Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.imePadding()) {
-        OutlinedTextField(
-          value = amountInput,
-          onValueChange = { amountInput = it },
-          label = { Text("Balance") },
-          prefix = { Text("$") },
-          singleLine = true,
-          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-          modifier = Modifier.fillMaxWidth().testTag("capture_amount"),
-        )
-        if (capture.locator == null) {
-          Text(
-            "Raven couldn't find this text on the page, so it can't update it automatically.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.error,
-          )
-        }
-        LazyColumn(modifier = Modifier.heightIn(max = 160.dp)) {
-          item(key = "new") {
-            ChoiceRow(label = "New account", selected = attachToId == null) { attachToId = null }
-          }
-          items(manualAccounts, key = { it.id }) { item ->
-            ChoiceRow(
-              label = "Update ${item.accountLabel.ifBlank { item.institutionName }}",
-              selected = attachToId == item.id,
-            ) { attachToId = item.id }
-          }
-        }
-        if (attachToId == null) {
-          OutlinedTextField(
-            value = institutionName,
-            onValueChange = { institutionName = it },
-            label = { Text("Institution") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-          )
-          OutlinedTextField(
-            value = accountLabel,
-            onValueChange = { accountLabel = it },
-            label = { Text("Account name (optional)") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-          )
-          Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-          ) {
-            AccountCategory.entries.forEach { cat ->
-              FilterChip(selected = category == cat, onClick = { category = cat }, label = { Text(cat.displayName) })
-            }
-          }
-        }
-      }
-    },
-    confirmButton = {
-      TextButton(
-        enabled = cents != null && (attachToId != null || institutionName.isNotBlank()),
-        onClick = {
-          val target =
-            attachToId?.let { ManualCaptureTarget.Existing(it) }
-              ?: ManualCaptureTarget.NewAccount(institutionName.trim(), accountLabel.trim(), category)
-          onConfirm(cents ?: return@TextButton, target)
-        },
-        modifier = Modifier.testTag("capture_save"),
-      ) {
-        Text("Save")
-      }
-    },
-    dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-  )
-}
-
-@Composable
-private fun ChoiceRow(label: String, selected: Boolean, onClick: () -> Unit) {
-  Row(
-    modifier = Modifier.fillMaxWidth().selectable(selected = selected, onClick = onClick).padding(vertical = 2.dp),
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    RadioButton(selected = selected, onClick = onClick)
-    Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-  }
-}
-
-internal fun readClipboardText(context: Context): String? {
-  val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-  val clip = clipboard.primaryClip ?: return null
-  if (clip.itemCount == 0) return null
-  return clip.getItemAt(0).coerceToText(context)?.toString()?.trim()
 }

@@ -1,0 +1,286 @@
+package com.example.ui.components
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.core.OrganizationLogic
+import com.example.data.model.AccountItem
+import com.example.data.model.CategoryGroup
+import com.example.data.model.DashboardSection
+import com.example.data.model.InstitutionCatalog
+import com.example.data.model.SyncProvider
+import com.example.data.model.formatCurrencyCents
+import com.example.ui.theme.RavenTonalRoles
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun CategoryGroupSection(
+  group: CategoryGroup,
+  linkedApps: Map<String, String>,
+  onAccountClick: (AccountItem) -> Unit,
+  onHandleInstitutionClick: (List<String>, String, String?, (List<AppInfo>) -> Unit) -> Unit,
+  onOpenManualBrowser: (String?) -> Unit,
+  onOpenAppPicker: (List<String>, String, List<AppInfo>) -> Unit,
+) {
+  AnimatedVisibility(
+    visible = true,
+    enter =
+      fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) +
+        slideInVertically(
+          animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy)
+        ) { it / 6 },
+  ) {
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Text(
+          text = group.category.displayName,
+          style = MaterialTheme.typography.titleLarge,
+          fontWeight = FontWeight.Bold,
+          color = MaterialTheme.colorScheme.onSurface,
+          modifier = Modifier.alignByBaseline().testTag("category_header_${group.category.name}"),
+        )
+        Text(
+          text = formatCurrencyCents(group.categorySumCents, wholeDollars = true),
+          style = MaterialTheme.typography.titleMedium,
+          color = MaterialTheme.colorScheme.onSurface,
+          modifier = Modifier.alignByBaseline().testTag("category_sum_${group.category.name}"),
+        )
+      }
+
+      val institutionGroups = OrganizationLogic.groupCategoryAccountsByInstitution(group.accounts)
+
+      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        institutionGroups.forEach { accounts ->
+          InstitutionAccountsCard(
+            accounts = accounts,
+            linkedApps = linkedApps,
+            onAccountClick = onAccountClick,
+            onHandleInstitutionClick = onHandleInstitutionClick,
+            onOpenManualBrowser = onOpenManualBrowser,
+            onOpenAppPicker = onOpenAppPicker,
+          )
+        }
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun InstitutionAccountsCard(
+  accounts: List<AccountItem>,
+  linkedApps: Map<String, String>,
+  onAccountClick: (AccountItem) -> Unit,
+  onHandleInstitutionClick: (List<String>, String, String?, (List<AppInfo>) -> Unit) -> Unit,
+  onOpenManualBrowser: (String?) -> Unit,
+  onOpenAppPicker: (List<String>, String, List<AppInfo>) -> Unit,
+) {
+  val institution = accounts.first()
+  Surface(
+    shape = RoundedCornerShape(22.dp),
+    color = RavenTonalRoles.lowerSheetCard(),
+    modifier = Modifier.fillMaxWidth(),
+  ) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+      Row(
+        modifier =
+          Modifier.fillMaxWidth()
+            .clickable {
+              if (accounts.all { it.provider == SyncProvider.MANUAL }) {
+                onOpenManualBrowser(accounts.first().id)
+                return@clickable
+              }
+              val brand =
+                InstitutionCatalog.findById(institution.institutionId)
+                  ?: InstitutionCatalog.matchByInstitutionName(institution.institutionName)
+              val accountIds = accounts.map { it.id }
+              onHandleInstitutionClick(
+                accountIds,
+                institution.institutionName,
+                brand?.domain,
+              ) { apps ->
+                onOpenAppPicker(accountIds, institution.institutionName, apps)
+              }
+            }
+            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        InstitutionLogo(
+          institutionId = institution.institutionId,
+          institutionName = institution.institutionName,
+          linkedPackageName =
+            accounts.firstNotNullOfOrNull { linkedApps[it.id]?.takeIf { pkg -> pkg.isNotBlank() } },
+          size = 30.dp,
+          logoBase64 = institution.logoBase64,
+          logoUrl = institution.logoUrl,
+          logoAssetName = accounts.firstNotNullOfOrNull { it.logoAssetName },
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(
+          text = institution.institutionName,
+          style = MaterialTheme.typography.titleMedium,
+          fontWeight = FontWeight.SemiBold,
+          color = MaterialTheme.colorScheme.onSurface,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.weight(1f),
+        )
+      }
+
+      accounts.forEachIndexed { accountIndex, account ->
+        val bottomPadding = if (accountIndex == accounts.lastIndex) 16.dp else 10.dp
+        Row(
+          modifier =
+            Modifier.fillMaxWidth()
+              .combinedClickable(
+                onClick = {
+                  if (account.provider == SyncProvider.MANUAL) onOpenManualBrowser(account.id)
+                  else onAccountClick(account)
+                },
+                onLongClick = { onAccountClick(account) },
+              )
+              .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = bottomPadding)
+              .testTag("account_row_${account.id}"),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(
+            text = account.accountLabel.ifBlank { account.category.displayName },
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+          )
+          Spacer(modifier = Modifier.width(12.dp))
+          Text(
+            text =
+              formatCurrencyCents(
+                cents = account.balanceCents,
+                currencyCode = account.currency,
+                showNegativeSign = account.category.isLiability,
+              ),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("account_balance_${account.id}"),
+          )
+        }
+
+        if (accountIndex < accounts.lastIndex) {
+          HorizontalDivider(
+            modifier = Modifier.padding(horizontal = 16.dp),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+          )
+        }
+      }
+    }
+  }
+}
+
+@Composable
+fun CategoryEmptyCard(
+  section: DashboardSection,
+  showImportAction: Boolean,
+  onAddClick: () -> Unit,
+  onImportClick: () -> Unit,
+) {
+  Surface(
+    shape = RoundedCornerShape(24.dp),
+    color = RavenTonalRoles.lowerSheetCard(),
+    modifier = Modifier.fillMaxWidth(),
+  ) {
+    Column(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 28.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+      Surface(
+        shape = CircleShape,
+        color = RavenTonalRoles.elevatedControl(),
+        modifier = Modifier.size(56.dp),
+      ) {
+        Box(contentAlignment = Alignment.Center) {
+          Icon(
+            imageVector = section.icon(),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(26.dp),
+          )
+        }
+      }
+      Spacer(modifier = Modifier.height(14.dp))
+      Text(
+        text = "No accounts in ${section.displayName}",
+        style = MaterialTheme.typography.titleMedium,
+        textAlign = TextAlign.Center,
+      )
+      Spacer(modifier = Modifier.height(6.dp))
+      Text(
+        text = "Connect via Plaid or SimpleFIN, or add a balance manually.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+      )
+      Spacer(modifier = Modifier.height(18.dp))
+      Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Button(
+          onClick = onAddClick,
+          shape = RoundedCornerShape(16.dp),
+          modifier = Modifier.testTag("empty_add_button"),
+        ) {
+          Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+          Spacer(modifier = Modifier.width(6.dp))
+          Text(stringResource(R.string.add_account_action))
+        }
+        if (showImportAction) {
+          FilledTonalButton(
+            onClick = onImportClick,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.testTag("empty_import_button"),
+          ) {
+            Text(stringResource(R.string.import_config_action))
+          }
+        }
+      }
+    }
+  }
+}

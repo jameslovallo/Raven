@@ -18,6 +18,7 @@ import com.example.data.model.SyncMetadata
 import com.example.data.model.SyncProvider
 import com.example.data.sync.AccountMergeResult
 import com.example.data.sync.GoogleDriveAppDataSyncManager
+import com.example.data.sync.InstitutionAssetStore
 import com.example.data.sync.LocalFolderSyncManager
 import com.example.data.sync.PlaidClient
 import com.example.data.sync.SimpleFinClient
@@ -35,10 +36,13 @@ private val Context.ravenSyncDataStore: DataStore<Preferences> by
 class RavenRepository(private val context: Context) {
 
   private val vaultStorage = LocalVaultStorage(context)
+  val assetStore = InstitutionAssetStore(context)
   val localSyncManager = LocalFolderSyncManager(context)
   val driveSyncManager = GoogleDriveAppDataSyncManager(context)
   val plaidClient = PlaidClient()
   val simpleFinClient = SimpleFinClient()
+
+  suspend fun savePickedAsset(uri: Uri): Result<String> = assetStore.savePickedImage(uri)
 
   private object Keys {
     val LOCAL_FOLDER_URI = stringPreferencesKey("local_folder_uri")
@@ -177,7 +181,9 @@ class RavenRepository(private val context: Context) {
           linkedApps = appsToSave,
         )
       }
+    val referencedAssets = InstitutionAssetStore.collectReferencedAssetNames(accounts, connections)
     return localSyncManager.writeEncryptedConfig(folderUri, encryptedYaml).onSuccess {
+      localSyncManager.syncAssetsToFolder(folderUri, assetStore, referencedAssets)
       recordSyncedNow()
     }
   }
@@ -191,6 +197,9 @@ class RavenRepository(private val context: Context) {
         withContext(Dispatchers.Default) {
           YamlCryptoEngine.decryptYamlConfig(encryptedYaml, passphrase.toCharArray())
         }
+      val referencedAssets =
+        InstitutionAssetStore.collectReferencedAssetNames(payload.accounts, payload.connections)
+      localSyncManager.pullAssetsFromFolder(folderUri, assetStore, referencedAssets)
       savePayload(payload.accounts, payload.connections)
       if (payload.hasLinkedAppsSection) {
         saveLinkedApps(payload.linkedApps)
@@ -217,7 +226,13 @@ class RavenRepository(private val context: Context) {
           linkedApps = appsToSave,
         )
       }
+    val referencedAssets = InstitutionAssetStore.collectReferencedAssetNames(accounts, connections)
     return driveSyncManager.uploadEncryptedConfig(accessToken, encryptedYaml).onSuccess { fileId ->
+      referencedAssets.forEach { assetName ->
+        assetStore.readAssetBytes(assetName)?.let { bytes ->
+          driveSyncManager.uploadStaticAsset(accessToken, assetName, bytes)
+        }
+      }
       markDriveAuthorized(true, fileId)
       recordSyncedNow()
     }
@@ -232,6 +247,15 @@ class RavenRepository(private val context: Context) {
         withContext(Dispatchers.Default) {
           YamlCryptoEngine.decryptYamlConfig(encryptedYaml, passphrase.toCharArray())
         }
+      val referencedAssets =
+        InstitutionAssetStore.collectReferencedAssetNames(payload.accounts, payload.connections)
+      referencedAssets.forEach { assetName ->
+        if (assetStore.resolveExistingFile(assetName) == null) {
+          driveSyncManager.downloadStaticAsset(accessToken, assetName).onSuccess { bytes ->
+            assetStore.writeAssetBytes(assetName, bytes)
+          }
+        }
+      }
       savePayload(payload.accounts, payload.connections)
       if (payload.hasLinkedAppsSection) {
         saveLinkedApps(payload.linkedApps)
