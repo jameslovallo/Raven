@@ -236,6 +236,7 @@ private fun ConnectChoiceButton(
     onClick = onClick,
     shape = RoundedCornerShape(20.dp),
     color = MaterialTheme.colorScheme.surfaceContainerLow,
+    tonalElevation = 3.dp,
     modifier = Modifier.fillMaxWidth().testTag(tag),
   ) {
     Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -745,6 +746,7 @@ fun SettingsScreen(
         Surface(
           shape = RoundedCornerShape(24.dp),
           color = MaterialTheme.colorScheme.surfaceContainerLow,
+          tonalElevation = 3.dp,
           modifier = Modifier.fillMaxWidth(),
         ) {
           if (sortedAccounts.isEmpty()) {
@@ -890,6 +892,7 @@ fun SettingsScreen(
         Surface(
           shape = RoundedCornerShape(22.dp),
           color = MaterialTheme.colorScheme.surfaceContainerLow,
+          tonalElevation = 3.dp,
           modifier = Modifier.fillMaxWidth(),
         ) {
           Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -946,6 +949,7 @@ fun SettingsScreen(
         Surface(
           shape = RoundedCornerShape(22.dp),
           color = MaterialTheme.colorScheme.surfaceContainerLow,
+          tonalElevation = 3.dp,
           modifier = Modifier.fillMaxWidth(),
         ) {
           Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

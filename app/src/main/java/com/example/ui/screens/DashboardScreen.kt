@@ -451,6 +451,7 @@ private fun SummaryTypeCard(
   Surface(
     shape = shape,
     color = MaterialTheme.colorScheme.surfaceContainerLow,
+    tonalElevation = 3.dp,
     modifier =
       modifier
         .clip(shape)
@@ -580,118 +581,117 @@ private fun CategoryGroupSection(
         )
       }
 
-      // Group accounts by institution so the logo and institution name appear only once.
+      // One card per institution, sorted alphabetically, so accounts from different institutions
+      // never share an element. The logo and institution name appear once per card.
       val institutionGroups =
-        group.accounts.groupBy { it.institutionId to it.institutionName }.values.toList()
+        group.accounts
+          .groupBy { it.institutionId to it.institutionName }
+          .values
+          .sortedWith(
+            compareBy({ it.first().institutionName.lowercase() }, { it.first().institutionId })
+          )
 
-      Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier.fillMaxWidth(),
-      ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-          institutionGroups.forEachIndexed { institutionIndex, accounts ->
-            val institution = accounts.first()
-            Row(
-              modifier =
-                Modifier.fillMaxWidth()
-                  .clickable {
-                    // Manual accounts open their website instead of a linked app.
-                    if (accounts.all { it.provider == SyncProvider.MANUAL }) {
-                      onOpenManualBrowser(accounts.first().id)
-                      return@clickable
-                    }
-                    val brand = InstitutionCatalog.findById(institution.institutionId)
-                      ?: InstitutionCatalog.matchByInstitutionName(institution.institutionName)
-                    val accountIds = accounts.map { it.id }
-                    onHandleInstitutionClick(
-                      accountIds,
-                      institution.institutionName,
-                      brand?.domain,
-                    ) { apps ->
-                      onOpenAppPicker(accountIds, institution.institutionName, apps)
-                    }
-                  }
-                  .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp),
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              InstitutionLogo(
-                institutionId = institution.institutionId,
-                institutionName = institution.institutionName,
-                linkedPackageName =
-                  accounts.firstNotNullOfOrNull { linkedApps[it.id]?.takeIf { pkg -> pkg.isNotBlank() } },
-                size = 30.dp,
-                logoBase64 = institution.logoBase64,
-                logoUrl = institution.logoUrl,
-              )
-              Spacer(modifier = Modifier.width(10.dp))
-              Text(
-                text = institution.institutionName,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-              )
-            }
-
-            accounts.forEachIndexed { accountIndex, account ->
-              val isLastItem =
-                institutionIndex == institutionGroups.lastIndex &&
-                  accountIndex == accounts.lastIndex
-              val bottomPadding = if (isLastItem) 24.dp else 10.dp
+      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        institutionGroups.forEach { accounts ->
+          val institution = accounts.first()
+          Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            tonalElevation = 3.dp,
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
               Row(
                 modifier =
                   Modifier.fillMaxWidth()
-                    .combinedClickable(
-                      onClick = {
-                        if (account.provider == SyncProvider.MANUAL) onOpenManualBrowser(account.id)
-                        else onAccountClick(account)
-                      },
-                      onLongClick = { onAccountClick(account) },
-                    )
-                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomPadding)
-                    .testTag("account_row_${account.id}"),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                    .clickable {
+                      // Manual accounts open their website instead of a linked app.
+                      if (accounts.all { it.provider == SyncProvider.MANUAL }) {
+                        onOpenManualBrowser(accounts.first().id)
+                        return@clickable
+                      }
+                      val brand = InstitutionCatalog.findById(institution.institutionId)
+                        ?: InstitutionCatalog.matchByInstitutionName(institution.institutionName)
+                      val accountIds = accounts.map { it.id }
+                      onHandleInstitutionClick(
+                        accountIds,
+                        institution.institutionName,
+                        brand?.domain,
+                      ) { apps ->
+                        onOpenAppPicker(accountIds, institution.institutionName, apps)
+                      }
+                    }
+                    .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
               ) {
+                InstitutionLogo(
+                  institutionId = institution.institutionId,
+                  institutionName = institution.institutionName,
+                  linkedPackageName =
+                    accounts.firstNotNullOfOrNull { linkedApps[it.id]?.takeIf { pkg -> pkg.isNotBlank() } },
+                  size = 30.dp,
+                  logoBase64 = institution.logoBase64,
+                  logoUrl = institution.logoUrl,
+                )
+                Spacer(modifier = Modifier.width(10.dp))
                 Text(
-                  text = account.accountLabel.ifBlank { account.category.displayName },
-                  style = MaterialTheme.typography.bodyLarge,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  text = institution.institutionName,
+                  style = MaterialTheme.typography.titleMedium,
+                  fontWeight = FontWeight.SemiBold,
+                  color = MaterialTheme.colorScheme.onSurface,
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis,
                   modifier = Modifier.weight(1f),
                 )
-                Spacer(modifier = Modifier.width(12.dp))
-                Text(
-                  text =
-                    formatCurrencyCents(
-                      cents = account.balanceCents,
-                      currencyCode = account.currency,
-                      showNegativeSign = account.category.isLiability,
-                    ),
-                  style = MaterialTheme.typography.titleMedium,
-                  fontWeight = FontWeight.SemiBold,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  modifier = Modifier.testTag("account_balance_${account.id}"),
-                )
               }
 
-              if (accountIndex < accounts.lastIndex) {
-                HorizontalDivider(
-                  modifier = Modifier.padding(horizontal = 16.dp),
-                  color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                )
-              }
-            }
+              accounts.forEachIndexed { accountIndex, account ->
+                val bottomPadding = if (accountIndex == accounts.lastIndex) 24.dp else 10.dp
+                Row(
+                  modifier =
+                    Modifier.fillMaxWidth()
+                      .combinedClickable(
+                        onClick = {
+                          if (account.provider == SyncProvider.MANUAL) onOpenManualBrowser(account.id)
+                          else onAccountClick(account)
+                        },
+                        onLongClick = { onAccountClick(account) },
+                      )
+                      .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomPadding)
+                      .testTag("account_row_${account.id}"),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Text(
+                    text = account.accountLabel.ifBlank { account.category.displayName },
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                  )
+                  Spacer(modifier = Modifier.width(12.dp))
+                  Text(
+                    text =
+                      formatCurrencyCents(
+                        cents = account.balanceCents,
+                        currencyCode = account.currency,
+                        showNegativeSign = account.category.isLiability,
+                      ),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("account_balance_${account.id}"),
+                  )
+                }
 
-            if (institutionIndex < institutionGroups.lastIndex) {
-              HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 16.dp),
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-              )
+                if (accountIndex < accounts.lastIndex) {
+                  HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                  )
+                }
+              }
             }
           }
         }
@@ -710,6 +710,7 @@ private fun CategoryEmptyCard(
   Surface(
     shape = RoundedCornerShape(24.dp),
     color = MaterialTheme.colorScheme.surfaceContainerLow,
+    tonalElevation = 3.dp,
     modifier = Modifier.fillMaxWidth(),
   ) {
     Column(
