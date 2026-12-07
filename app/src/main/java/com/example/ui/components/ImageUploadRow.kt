@@ -8,8 +8,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -39,12 +39,12 @@ fun ImageUploadRow(
       modifier = Modifier.weight(1f).testTag("upload_image_button"),
     ) {
       Icon(
-        imageVector = Icons.Rounded.AddPhotoAlternate,
+        imageVector = Icons.Rounded.UploadFile,
         contentDescription = null,
         modifier = Modifier.size(18.dp),
       )
       Spacer(modifier = Modifier.width(8.dp))
-      Text(if (hasImage) "Change image" else "Upload image")
+      Text(if (hasImage) "Change image" else "Choose image file")
     }
     if (hasImage) {
       IconButton(

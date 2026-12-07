@@ -1,13 +1,41 @@
 package com.example
 
+import android.content.Context
 import android.util.Base64
+import android.webkit.WebView
+import android.widget.FrameLayout
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.model.AccountCategory
+import com.example.data.model.AccountItem
+import com.example.data.model.ReminderFrequency
+import com.example.data.model.SyncProvider
+import com.example.data.model.institutionIconUrl
+import com.example.ui.browser.ManualBrowserScreen
+import com.example.ui.browser.SecureWebViewClient
 import com.example.ui.browser.extractSimpleFinSetupToken
+import com.example.ui.browser.isAllowedNavigationUrl
 import com.example.ui.browser.isAllowedWebUrl
 import com.example.ui.browser.normalizeTypedUrl
+import com.example.ui.components.ReminderScheduleRow
+import com.example.ui.screens.AddAccountSheet
+import com.example.ui.theme.RavenTheme
+import java.time.LocalDate
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -16,6 +44,11 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class BrowserHelpersTest {
+  @get:Rule val composeTestRule = createComposeRule()
+
+  private val aidvantageUrl =
+    "https://myaccount.aidvantage.studentaid.gov/AccountSummary?LandingFrom=CALM"
+
   @Test
   fun `setup token is found in surrounding text and validated`() {
     val token =
@@ -26,12 +59,137 @@ class BrowserHelpersTest {
   }
 
   @Test
-  fun `only web urls load and typed urls get https`() {
+  fun `only web urls load and Aidvantage url validates cleanly`() {
     assertTrue(isAllowedWebUrl("https://bank.com"))
+    assertTrue(isAllowedWebUrl(aidvantageUrl))
+    assertTrue(isAllowedNavigationUrl(aidvantageUrl))
+    assertTrue(isAllowedNavigationUrl("about:blank"))
+    assertFalse(isAllowedWebUrl("about:blank"))
     assertFalse(isAllowedWebUrl("intent://scan#Intent;end"))
     assertFalse(isAllowedWebUrl("file:///sdcard/x"))
+    assertEquals(aidvantageUrl, normalizeTypedUrl(aidvantageUrl))
+    assertEquals(
+      "https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://myaccount.aidvantage.studentaid.gov&size=256",
+      institutionIconUrl(aidvantageUrl),
+    )
     assertEquals("https://mybank.com", normalizeTypedUrl(" mybank.com "))
     assertEquals("http://x.org", normalizeTypedUrl("http://x.org"))
     assertNull(normalizeTypedUrl("my bank"))
+  }
+
+  @Test
+  fun `SecureWebViewClient ignores null webview callbacks and recovers from render process gone`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val webView = WebView(context)
+    var startedCount = 0
+    var finishedCount = 0
+    var renderCrashCount = 0
+
+    val client =
+      SecureWebViewClient(
+        onPageStarted = { startedCount++ },
+        onPageFinished = { _, _ -> finishedCount++ },
+        onRenderProcessGone = { renderCrashCount++ },
+      )
+
+    assertTrue(client.shouldOverrideUrlLoading(webView, null as android.webkit.WebResourceRequest?))
+    client.onPageStarted(webView, null, null)
+    client.onPageCommitVisible(webView, null)
+    client.onPageFinished(webView, null)
+    assertEquals(0, startedCount)
+    assertEquals(0, finishedCount)
+
+    client.onPageStarted(webView, aidvantageUrl, null)
+    client.onPageFinished(webView, aidvantageUrl)
+    assertEquals(1, startedCount)
+    assertEquals(1, finishedCount)
+
+    val container = FrameLayout(context).apply { addView(webView) }
+    val handled = client.onRenderProcessGone(webView, null)
+    assertTrue(handled)
+    assertEquals(1, renderCrashCount)
+    assertEquals(0, container.childCount)
+  }
+
+  @Test
+  fun `reminder date and frequency selectors share the exact same height`() {
+    composeTestRule.setContent {
+      RavenTheme {
+        ReminderScheduleRow(
+          selectedDate = LocalDate.of(2026, 12, 7),
+          selectedFrequency = ReminderFrequency.MONTHLY,
+          onDateChange = {},
+          onFrequencyChange = {},
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    val dateBounds = composeTestRule.onNodeWithTag("reminder_date_button").getBoundsInRoot()
+    val freqBounds = composeTestRule.onNodeWithTag("reminder_frequency_selector").getBoundsInRoot()
+    val dateHeight = dateBounds.bottom - dateBounds.top
+    val freqHeight = freqBounds.bottom - freqBounds.top
+    assertTrue(
+      "Expected uniform heights, got date=$dateHeight freq=$freqHeight",
+      abs((dateHeight - freqHeight).value) <= 1f,
+    )
+    assertTrue(abs((dateBounds.top - freqBounds.top).value) <= 1f)
+  }
+
+  @Test
+  fun `custom manual setup opens browser screen for Aidvantage URL without crashing`() {
+    var createdUrl: String? = null
+    var createdAccount by mutableStateOf<AccountItem?>(null)
+
+    composeTestRule.setContent {
+      RavenTheme {
+        if (createdAccount == null) {
+          AddAccountSheet(
+            isSyncing = false,
+            onDismiss = {},
+            onLaunchPlaidLink = {},
+            onConnectSimpleFin = {},
+            onCreateManualAccount = { title, category, _, url, date, freq ->
+              createdUrl = url
+              createdAccount =
+                AccountItem(
+                  id = "aidvantage_1",
+                  institutionId = "aidvantage",
+                  institutionName = title,
+                  category = category,
+                  balanceCents = 0L,
+                  provider = SyncProvider.MANUAL,
+                  manualSourceUrl = url,
+                  reminderAnchorDate = date?.toString(),
+                  reminderFrequency = freq,
+                )
+            },
+          )
+        } else {
+          ManualBrowserScreen(
+            account = createdAccount,
+            manualAccounts = listOf(createdAccount!!),
+            onClose = {},
+            onCaptured = {},
+            onBalanceDetected = { _, _ -> },
+          )
+        }
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("connect_choice_manual").performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("manual_title_input").performScrollTo().performTextInput("Aidvantage")
+    composeTestRule.onNodeWithTag("manual_website_input").performScrollTo().performTextInput(aidvantageUrl)
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("manual_open_website_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+
+    assertEquals(aidvantageUrl, createdUrl)
+    composeTestRule.onNodeWithTag("browser_url_bar").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("manual_browser_webview").assertIsDisplayed()
   }
 }

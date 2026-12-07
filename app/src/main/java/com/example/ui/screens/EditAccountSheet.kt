@@ -4,7 +4,6 @@ import android.Manifest
 import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -106,9 +105,9 @@ fun EditAccountSheet(
   var clearUploadedImage by remember(account.id) { mutableStateOf(false) }
   var resetLocation by remember(account.id) { mutableStateOf(false) }
 
-  val photoPickerLauncher =
+  val filePickerLauncher =
     rememberLauncherForActivityResult(
-      contract = ActivityResultContracts.PickVisualMedia(),
+      contract = ActivityResultContracts.OpenDocument(),
       onResult = { uri ->
         if (uri != null) {
           pickedImageUri = uri
@@ -267,9 +266,7 @@ fun EditAccountSheet(
           hasImage =
             pickedImageUri != null || (!clearUploadedImage && !account.logoAssetName.isNullOrBlank()),
           onUploadClick = {
-            photoPickerLauncher.launch(
-              PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-            )
+            filePickerLauncher.launch(arrayOf("image/*"))
           },
           onClearClick = {
             pickedImageUri = null

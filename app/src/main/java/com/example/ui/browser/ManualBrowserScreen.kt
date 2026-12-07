@@ -8,21 +8,26 @@ import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
+import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -31,12 +36,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -44,6 +52,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.manual.BalanceLocator
 import com.example.data.manual.BalanceLocatorBuilder
 import com.example.data.manual.CapturedElement
@@ -71,9 +82,11 @@ fun ManualBrowserScreen(
 ) {
   val context = LocalContext.current
   val focusManager = LocalFocusManager.current
+  val lifecycleOwner = LocalLifecycleOwner.current
   val mainHandler = remember { Handler(Looper.getMainLooper()) }
   val startUrl = account?.manualSourceUrl
   val locator = remember(account?.balanceLocator) { BalanceLocator.fromJson(account?.balanceLocator) }
+  val surfaceColorArgb = MaterialTheme.colorScheme.surface.toArgb()
 
   var urlField by remember(account?.id) { mutableStateOf(startUrl.orEmpty()) }
   var canGoBack by remember { mutableStateOf(false) }
@@ -83,12 +96,17 @@ fun ManualBrowserScreen(
   var wandArmed by remember { mutableStateOf(false) }
   var pending by remember { mutableStateOf<PendingCapture?>(null) }
   var detectedCents by remember(account?.id) { mutableStateOf<Long?>(null) }
+  var webViewGeneration by remember(account?.id) { mutableIntStateOf(0) }
+  var forceSoftwareLayer by remember(account?.id) { mutableStateOf(false) }
+  var rendererCrashCount by remember(account?.id) { mutableIntStateOf(0) }
+  var loadError by remember(account?.id) { mutableStateOf(false) }
   val webViewRef = remember { WebViewRef() }
 
   val currentAccount by rememberUpdatedState(account)
   val currentWandArmed by rememberUpdatedState(wandArmed)
   val currentPending by rememberUpdatedState(pending)
   val currentLocator by rememberUpdatedState(locator)
+  val currentUrlField by rememberUpdatedState(urlField)
 
   fun handleCapturedJson(json: String) {
     if (currentPending != null) return
@@ -100,7 +118,7 @@ fun ManualBrowserScreen(
         if (currentWandArmed && currentPending == null) {
           val clip = readClipboardText(context)
           if (!clip.isNullOrBlank()) {
-            view.evaluateJavascript(ManualBrowserScripts.findByText(clip), null)
+            runCatching { view.evaluateJavascript(ManualBrowserScripts.findByText(clip), null) }
           }
         }
       }, 250)
@@ -158,6 +176,24 @@ fun ManualBrowserScreen(
     }
   }
 
+  DisposableEffect(lifecycleOwner) {
+    val observer =
+      LifecycleEventObserver { _, event ->
+        val view = webViewRef.instance ?: return@LifecycleEventObserver
+        when (event) {
+          Lifecycle.Event.ON_PAUSE -> runCatching { view.onPause() }
+          Lifecycle.Event.ON_RESUME ->
+            runCatching {
+              view.onResume()
+              view.invalidate()
+            }
+          else -> Unit
+        }
+      }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
+
   DisposableEffect(wandArmed) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     val listener =
@@ -167,7 +203,9 @@ fun ManualBrowserScreen(
           if (currentWandArmed && currentPending == null) {
             val clip = readClipboardText(context)
             if (!clip.isNullOrBlank()) {
-              webViewRef.instance?.evaluateJavascript(ManualBrowserScripts.findByText(clip), null)
+              runCatching {
+                webViewRef.instance?.evaluateJavascript(ManualBrowserScripts.findByText(clip), null)
+              }
             }
           }
         }, 400)
@@ -176,11 +214,11 @@ fun ManualBrowserScreen(
     onDispose { clipboard.removePrimaryClipChangedListener(listener) }
   }
 
-  LaunchedEffect(locator) {
+  LaunchedEffect(locator, webViewGeneration) {
     val saved = locator ?: return@LaunchedEffect
     val view = webViewRef.instance ?: return@LaunchedEffect
     if (!view.url.isNullOrBlank() && (saved.selectors.isNotEmpty() || saved.labelText != null)) {
-      view.evaluateJavascript(ManualBrowserScripts.locate(saved.toJson()), null)
+      runCatching { view.evaluateJavascript(ManualBrowserScripts.locate(saved.toJson()), null) }
     }
   }
 
@@ -213,13 +251,20 @@ fun ManualBrowserScreen(
         onClose = onClose,
         onBack = { webViewRef.instance?.goBack() },
         onForward = { webViewRef.instance?.goForward() },
-        onReload = { webViewRef.instance?.reload() },
+        onReload = {
+          if (rendererCrashCount >= 2) {
+            rendererCrashCount = 0
+            webViewGeneration++
+          } else {
+            webViewRef.instance?.reload()
+          }
+        },
         onToggleWand = {
           val nextArmed = !wandArmed
           wandArmed = nextArmed
           val script =
             if (nextArmed) ManualBrowserScripts.CAPTURE else ManualBrowserScripts.DISARM_CAPTURE
-          webViewRef.instance?.evaluateJavascript(script, null)
+          runCatching { webViewRef.instance?.evaluateJavascript(script, null) }
         },
       )
 
@@ -234,7 +279,15 @@ fun ManualBrowserScreen(
           KeyboardActions(
             onGo = {
               focusManager.clearFocus()
-              normalizeTypedUrl(urlField)?.let { webViewRef.instance?.loadUrl(it) }
+              normalizeTypedUrl(urlField)?.let { target ->
+                loadError = false
+                if (rendererCrashCount >= 2) {
+                  rendererCrashCount = 0
+                  webViewGeneration++
+                } else {
+                  webViewRef.instance?.loadUrl(target)
+                }
+              }
             }
           ),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).testTag("browser_url_bar"),
@@ -247,12 +300,13 @@ fun ManualBrowserScreen(
         )
       }
 
+      val detected = detectedCents
       BrowserHint(
         text =
           when {
+            loadError -> "Could not finish loading page. Tap Reload to try again."
             wandArmed -> "Tap your balance on the page, or select and copy it."
-            detectedCents != null ->
-              "Balance updated: ${formatCurrencyCents(detectedCents!!)}"
+            detected != null -> "Balance updated: ${formatCurrencyCents(detected)}"
             account != null && startUrl.isNullOrBlank() ->
               "Enter the website for ${account.accountLabel.ifBlank { account.institutionName }}, log in, then tap Pick balance."
             account != null && locator == null ->
@@ -260,65 +314,126 @@ fun ManualBrowserScreen(
             account != null -> "Log in if needed — balance updates automatically when visible."
             else -> "Log in to your account, then tap Pick balance and tap your balance."
           },
-        success = detectedCents != null && !wandArmed,
+        success = detected != null && !wandArmed && !loadError,
       )
 
-      AndroidView(
-        modifier = Modifier.fillMaxWidth().weight(1f),
-        factory = { ctx ->
-          createSecureWebView(ctx).apply {
-            addJavascriptInterface(bridge, ManualBrowserScripts.BRIDGE_NAME)
-            webChromeClient =
-              createSecureWebChromeClient(
-                onProgressChanged = { progress ->
-                  loadProgress = progress
-                  if (progress >= 100) {
-                    isLoading = false
-                    canGoBack = canGoBack()
-                    canGoForward = canGoForward()
-                  }
-                }
-              )
-            webViewClient =
-              SecureWebViewClient(
-                onPageStarted = { url ->
-                  isLoading = true
-                  loadProgress = 10
-                  urlField = url
-                },
-                onPageFinished = { view, url ->
-                  isLoading = false
-                  loadProgress = 100
-                  urlField = url
-                  canGoBack = view.canGoBack()
-                  canGoForward = view.canGoForward()
-                  if (currentWandArmed) {
-                    view.evaluateJavascript(ManualBrowserScripts.CAPTURE, null)
-                  }
-                  currentLocator?.let { saved ->
-                    if (saved.selectors.isNotEmpty() || saved.labelText != null) {
-                      view.evaluateJavascript(ManualBrowserScripts.locate(saved.toJson()), null)
-                    }
-                  }
-                },
-                onPageError = { view ->
-                  isLoading = false
-                  canGoBack = view.canGoBack()
-                  canGoForward = view.canGoForward()
-                },
-              )
-            webViewRef.instance = this
-            startUrl?.takeIf { isAllowedWebUrl(it) }?.let { loadUrl(it) }
+      if (rendererCrashCount >= 2) {
+        Column(
+          modifier = Modifier.fillMaxWidth().weight(1f).padding(24.dp),
+          verticalArrangement = Arrangement.Center,
+          horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+          Text(
+            text = "Web page renderer stopped responding.",
+            style = MaterialTheme.typography.titleMedium,
+          )
+          Spacer(modifier = Modifier.height(12.dp))
+          Button(
+            onClick = {
+              rendererCrashCount = 0
+              forceSoftwareLayer = true
+              webViewGeneration++
+            }
+          ) {
+            Text("Reload page")
           }
-        },
-        onRelease = { view ->
-          webViewRef.instance = null
-          view.stopLoading()
-          CookieManager.getInstance().flush()
-          (view.parent as? ViewGroup)?.removeView(view)
-          view.destroy()
-        },
-      )
+        }
+      } else {
+        key(account?.id, webViewGeneration) {
+          val initialLoadUrl =
+            remember(account?.id, webViewGeneration) {
+              (normalizeTypedUrl(currentUrlField) ?: startUrl)?.takeIf { isAllowedWebUrl(it) }
+            }
+          AndroidView(
+            modifier = Modifier.fillMaxWidth().weight(1f).testTag("manual_browser_webview"),
+            factory = { ctx ->
+              val container =
+                FrameLayout(ctx).apply {
+                  layoutParams =
+                    ViewGroup.LayoutParams(
+                      ViewGroup.LayoutParams.MATCH_PARENT,
+                      ViewGroup.LayoutParams.MATCH_PARENT,
+                    )
+                  setBackgroundColor(surfaceColorArgb)
+                }
+              val webView =
+                createSecureWebView(ctx, forceSoftwareLayer = forceSoftwareLayer).apply {
+                  addJavascriptInterface(bridge, ManualBrowserScripts.BRIDGE_NAME)
+                  webChromeClient =
+                    createSecureWebChromeClient(
+                      onProgressChanged = { progress ->
+                        loadProgress = progress
+                        if (progress >= 100) {
+                          isLoading = false
+                          if (webViewRef.instance === this) {
+                            canGoBack = canGoBack()
+                            canGoForward = canGoForward()
+                          }
+                        }
+                      }
+                    )
+                  webViewClient =
+                    SecureWebViewClient(
+                      onPageStarted = { url ->
+                        isLoading = true
+                        loadError = false
+                        loadProgress = 10
+                        urlField = url
+                      },
+                      onPageFinished = { view, url ->
+                        isLoading = false
+                        loadProgress = 100
+                        urlField = url
+                        canGoBack = view.canGoBack()
+                        canGoForward = view.canGoForward()
+                        if (currentWandArmed) {
+                          runCatching { view.evaluateJavascript(ManualBrowserScripts.CAPTURE, null) }
+                        }
+                        currentLocator?.let { saved ->
+                          if (saved.selectors.isNotEmpty() || saved.labelText != null) {
+                            runCatching {
+                              view.evaluateJavascript(ManualBrowserScripts.locate(saved.toJson()), null)
+                            }
+                          }
+                        }
+                      },
+                      onPageError = { view ->
+                        isLoading = false
+                        loadError = true
+                        canGoBack = view.canGoBack()
+                        canGoForward = view.canGoForward()
+                      },
+                      onRenderProcessGone = {
+                        webViewRef.instance = null
+                        isLoading = false
+                        rendererCrashCount += 1
+                        if (rendererCrashCount < 2) {
+                          forceSoftwareLayer = true
+                          webViewGeneration += 1
+                        }
+                      },
+                    )
+                  webViewRef.instance = this
+                  initialLoadUrl?.let { loadUrl(it) }
+                }
+              container.addView(webView)
+              container
+            },
+            onRelease = { container ->
+              val webView = webViewRef.instance ?: (container.getChildAt(0) as? WebView)
+              webViewRef.instance = null
+              webView?.let { view ->
+                runCatching {
+                  view.stopLoading()
+                  CookieManager.getInstance().flush()
+                }
+              }
+              container.removeAllViews()
+              webView?.let { view -> runCatching { view.destroy() } }
+            },
+          )
+        }
+      }
     }
   }
 

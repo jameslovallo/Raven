@@ -1,14 +1,12 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarToday
@@ -22,7 +20,6 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -34,9 +31,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.ReminderFrequency
 import java.time.Instant
@@ -45,7 +43,7 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val ReminderDateFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.getDefault())
+private val ReminderDateFormatter = DateTimeFormatter.ofPattern("MMM d, yy", Locale.getDefault())
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -117,22 +115,31 @@ fun ReminderScheduleRow(
       horizontalArrangement = Arrangement.spacedBy(10.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      OutlinedButton(
-        onClick = { showDatePicker = true },
-        shape = RoundedCornerShape(16.dp),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp),
-        modifier = Modifier.weight(1f).heightIn(min = 56.dp).testTag("reminder_date_button"),
-      ) {
-        Icon(
-          imageVector = Icons.Rounded.CalendarToday,
-          contentDescription = null,
-          modifier = Modifier.size(18.dp),
+      Box(modifier = Modifier.weight(1f)) {
+        OutlinedTextField(
+          value = selectedDate?.format(ReminderDateFormatter) ?: "None",
+          onValueChange = {},
+          readOnly = true,
+          singleLine = true,
+          label = { Text("Date") },
+          trailingIcon = {
+            Icon(
+              imageVector = Icons.Rounded.CalendarToday,
+              contentDescription = null,
+              modifier = Modifier.size(18.dp),
+            )
+          },
+          shape = RoundedCornerShape(16.dp),
+          modifier = Modifier.fillMaxWidth(),
         )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-          text = selectedDate?.format(ReminderDateFormatter) ?: "Pick date",
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
+        Box(
+          modifier =
+            Modifier.matchParentSize()
+              .clip(RoundedCornerShape(16.dp))
+              .clickable(role = Role.Button, onClickLabel = "Pick reminder date") {
+                showDatePicker = true
+              }
+              .testTag("reminder_date_button")
         )
       }
 

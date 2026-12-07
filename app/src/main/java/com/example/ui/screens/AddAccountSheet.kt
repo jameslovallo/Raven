@@ -1,10 +1,7 @@
 package com.example.ui.screens
 
-import android.Manifest
 import android.net.Uri
-import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -51,7 +48,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -64,7 +60,6 @@ import com.example.data.model.InstitutionCatalog
 import com.example.data.model.ReminderFrequency
 import com.example.data.model.institutionIconUrl
 import com.example.data.sync.PlaidProductFocus
-import com.example.reminders.PaymentReminders
 import com.example.ui.browser.SimpleFinWebContent
 import com.example.ui.browser.normalizeTypedUrl
 import com.example.ui.components.CategoryDropdownField
@@ -94,6 +89,7 @@ fun AddAccountSheet(
     reminderDate: LocalDate?,
     reminderFrequency: ReminderFrequency?,
   ) -> Unit,
+  onRequestNotificationPermission: () -> Unit = {},
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   var page by remember { mutableStateOf(ConnectPage.CHOOSER) }
@@ -170,7 +166,10 @@ fun AddAccountSheet(
           )
         }
         ConnectPage.MANUAL_FORM -> {
-          ManualAccountForm(onCreateAccount = onCreateManualAccount)
+          ManualAccountForm(
+            onCreateAccount = onCreateManualAccount,
+            onRequestNotificationPermission = onRequestNotificationPermission,
+          )
         }
       }
     }
@@ -216,8 +215,8 @@ private fun ManualAccountForm(
     reminderDate: LocalDate?,
     reminderFrequency: ReminderFrequency?,
   ) -> Unit,
+  onRequestNotificationPermission: () -> Unit,
 ) {
-  val context = LocalContext.current
   val focusManager = LocalFocusManager.current
 
   var title by remember { mutableStateOf("") }
@@ -227,26 +226,13 @@ private fun ManualAccountForm(
   var reminderDate by remember { mutableStateOf<LocalDate?>(LocalDate.now()) }
   var reminderFrequency by remember { mutableStateOf(ReminderFrequency.MONTHLY) }
 
-  val photoPickerLauncher =
+  val filePickerLauncher =
     rememberLauncherForActivityResult(
-      contract = ActivityResultContracts.PickVisualMedia(),
+      contract = ActivityResultContracts.OpenDocument(),
       onResult = { uri ->
         if (uri != null) pickedImageUri = uri
       },
     )
-
-  val notificationPermission =
-    rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-
-  fun ensureNotificationPermissionIfNeeded() {
-    if (
-      reminderDate != null &&
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-        !PaymentReminders.canPostNotifications(context)
-    ) {
-      notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-    }
-  }
 
   val normalizedWebsite = normalizeTypedUrl(website)
   val brand = remember(title) { InstitutionCatalog.matchByInstitutionName(title) }
@@ -254,16 +240,16 @@ private fun ManualAccountForm(
     if (pickedImageUri == null) institutionIconUrl(normalizedWebsite) else null
   val canOpen = title.isNotBlank() && normalizedWebsite != null
 
-  fun launchImagePicker() {
-    photoPickerLauncher.launch(
-      PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-    )
+  fun launchFilePicker() {
+    filePickerLauncher.launch(arrayOf("image/*"))
   }
 
   fun openWebsite() {
     val url = normalizedWebsite ?: return
     focusManager.clearFocus()
-    ensureNotificationPermissionIfNeeded()
+    if (reminderDate != null) {
+      onRequestNotificationPermission()
+    }
     onCreateAccount(
       title.trim(),
       category,
@@ -282,7 +268,7 @@ private fun ManualAccountForm(
         logoUrl = previewLogoUrl,
         overrideImageModel = pickedImageUri,
         size = 56.dp,
-        modifier = Modifier.clip(CircleShape).clickable { launchImagePicker() },
+        modifier = Modifier.clip(CircleShape).clickable { launchFilePicker() },
       )
       Spacer(modifier = Modifier.width(14.dp))
       Column(modifier = Modifier.weight(1f)) {
@@ -312,7 +298,7 @@ private fun ManualAccountForm(
 
     ImageUploadRow(
       hasImage = pickedImageUri != null,
-      onUploadClick = { launchImagePicker() },
+      onUploadClick = { launchFilePicker() },
       onClearClick = { pickedImageUri = null },
     )
 
@@ -341,12 +327,12 @@ private fun ManualAccountForm(
       selectedFrequency = reminderFrequency,
       onDateChange = { picked ->
         reminderDate = picked
-        if (picked != null) ensureNotificationPermissionIfNeeded()
+        if (picked != null) onRequestNotificationPermission()
       },
       onFrequencyChange = { freq ->
         reminderFrequency = freq
         if (reminderDate == null) reminderDate = LocalDate.now()
-        ensureNotificationPermissionIfNeeded()
+        onRequestNotificationPermission()
       },
     )
 
