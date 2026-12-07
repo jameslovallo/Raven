@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -176,7 +177,12 @@ fun InstitutionLogo(
           remoteLoaded = false
           customImageFailed = true
         },
-        modifier = Modifier.fillMaxSize(),
+        modifier =
+          Modifier.fillMaxSize()
+            .then(
+              if (remoteLoaded) Modifier.testTag("institution_logo_custom_image_loaded")
+              else Modifier
+            ),
       )
     } else if (linkedAppBitmap != null) {
       Image(

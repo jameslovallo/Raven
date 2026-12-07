@@ -5,8 +5,10 @@ import android.graphics.Bitmap
 import android.util.Base64
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.waitUntilAtLeastOneExists
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.example.ui.components.InstitutionLogo
@@ -49,15 +51,10 @@ class InstitutionLogoTest {
       }
     }
 
-    composeTestRule.waitUntil(5_000) {
-      val image =
-        composeTestRule
-          .onNodeWithContentDescription("Test institution logo")
-          .captureToImage()
-          .toPixelMap()
-      val center = image[image.width / 2, image.height / 2]
-      center.blue > center.red
-    }
+    composeTestRule.waitUntilAtLeastOneExists(
+      hasTestTag("institution_logo_custom_image_loaded"),
+      timeoutMillis = 5_000,
+    )
     val image =
       composeTestRule
         .onNodeWithContentDescription("Test institution logo")
