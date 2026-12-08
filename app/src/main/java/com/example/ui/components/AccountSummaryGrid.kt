@@ -126,13 +126,13 @@ private fun SummaryTypeCard(
         Icon(
           imageVector = section.icon(),
           contentDescription = null,
-          tint = MaterialTheme.colorScheme.onSurface,
+          tint = MaterialTheme.colorScheme.onSurfaceVariant,
           modifier = Modifier.size(20.dp),
         )
         Text(
           text = section.shortDisplayName,
           style = MaterialTheme.typography.titleMedium,
-          color = MaterialTheme.colorScheme.onSurface,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
         )
