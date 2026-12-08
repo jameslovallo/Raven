@@ -126,13 +126,13 @@ private fun SummaryTypeCard(
         Icon(
           imageVector = section.icon(),
           contentDescription = null,
-          tint = MaterialTheme.colorScheme.onSurfaceVariant,
+          tint = MaterialTheme.colorScheme.onSurface,
           modifier = Modifier.size(20.dp),
         )
         Text(
           text = section.shortDisplayName,
           style = MaterialTheme.typography.titleMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          color = MaterialTheme.colorScheme.onSurface,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
         )
@@ -141,7 +141,7 @@ private fun SummaryTypeCard(
         text = formatCurrencyCents(sumCents, wholeDollars = true),
         style = MaterialTheme.typography.titleLarge,
         fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.onSurface,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.testTag("account_type_sum_${section.name}"),
