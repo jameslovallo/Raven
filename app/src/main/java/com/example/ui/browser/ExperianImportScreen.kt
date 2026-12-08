@@ -79,11 +79,8 @@ import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.gms.common.api.Status
 import com.example.data.model.AccountCategory
 import com.example.data.model.AccountItem
-import com.example.data.model.ReminderFrequency
 import com.example.data.model.formatCurrencyCents
-import com.example.ui.components.ReminderScheduleRow
 import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -119,11 +116,7 @@ private data class ExperianAccountEditor(
 fun ExperianImportScreen(
   existingAccounts: List<AccountItem>,
   onClose: () -> Unit,
-  onImport: (
-    accounts: List<ExperianAccountDraft>,
-    reminderDate: LocalDate?,
-    reminderFrequency: ReminderFrequency?,
-  ) -> Unit,
+  onImport: (accounts: List<ExperianAccountDraft>) -> Unit,
 ) {
   val context = LocalContext.current
   val lifecycleOwner = LocalLifecycleOwner.current
@@ -139,8 +132,6 @@ fun ExperianImportScreen(
   var scanMessage by remember { mutableStateOf<String?>(null) }
   var scanError by remember { mutableStateOf(false) }
   var editors by remember { mutableStateOf<List<ExperianAccountEditor>>(emptyList()) }
-  var reminderDate by remember { mutableStateOf(LocalDate.now().plusDays(30)) }
-  var reminderFrequency by remember { mutableStateOf(ReminderFrequency.MONTHLY) }
 
   fun clearAuthPoll() {
     webViewRef.authPollRunnable?.let { mainHandler.removeCallbacks(it) }
@@ -612,17 +603,6 @@ fun ExperianImportScreen(
               onChange = { changed -> editors = editors.toMutableList().also { it[index] = changed } },
             )
           }
-          Text(
-            text = "Experian's reported date is stored separately from this Raven reminder.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-          ReminderScheduleRow(
-            selectedDate = reminderDate,
-            selectedFrequency = reminderFrequency,
-            onDateChange = { reminderDate = it },
-            onFrequencyChange = { reminderFrequency = it },
-          )
         }
         Row(
           modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
@@ -651,7 +631,7 @@ fun ExperianImportScreen(
                     rawInstitutionName = editor.rawInstitutionName,
                   )
                 }
-              if (accepted.isNotEmpty()) onImport(accepted, reminderDate, reminderFrequency)
+              if (accepted.isNotEmpty()) onImport(accepted)
             },
             enabled = validSelectedCount > 0,
             modifier = Modifier.weight(1f).testTag("experian_import_button"),

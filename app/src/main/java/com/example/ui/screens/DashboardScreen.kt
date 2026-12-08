@@ -149,11 +149,7 @@ fun DashboardScreen(
     newImageUri: Uri?,
     clearUploadedImage: Boolean,
   ) -> Unit,
-  onImportExperianAccounts: (
-    accounts: List<ExperianAccountDraft>,
-    reminderDate: LocalDate?,
-    reminderFrequency: ReminderFrequency?,
-  ) -> Unit = { _, _, _ -> },
+  onImportExperianAccounts: (accounts: List<ExperianAccountDraft>) -> Unit = { _ -> },
 ) {
   val context = LocalContext.current
   val snackbarHostState = remember { SnackbarHostState() }
@@ -390,9 +386,9 @@ fun DashboardScreen(
     ExperianImportScreen(
       existingAccounts = uiState.accounts,
       onClose = { showExperianImport = false },
-      onImport = { accounts, reminderDate, reminderFrequency ->
-        if (reminderDate != null) requestNotificationPermission()
-        onImportExperianAccounts(accounts, reminderDate, reminderFrequency)
+      onImport = { accounts ->
+        requestNotificationPermission()
+        onImportExperianAccounts(accounts)
         showExperianImport = false
       },
     )

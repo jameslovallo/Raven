@@ -259,7 +259,7 @@ class BrowserHelpersTest {
         ExperianImportScreen(
           existingAccounts = emptyList(),
           onClose = { closed = true },
-          onImport = { _, _, _ -> },
+          onImport = { _ -> },
         )
       }
     }

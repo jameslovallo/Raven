@@ -295,11 +295,7 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
-  fun addExperianAccounts(
-    drafts: List<ExperianAccountDraft>,
-    reminderDate: LocalDate?,
-    reminderFrequency: ReminderFrequency?,
-  ) {
+  fun addExperianAccounts(drafts: List<ExperianAccountDraft>) {
     val validDrafts = drafts.filter { it.institutionName.isNotBlank() && it.balanceCents >= 0L }
     if (validDrafts.isEmpty()) return
     viewModelScope.launch {
@@ -312,8 +308,6 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
             validDrafts.map { draft ->
               AccountEditLogic.createExperianAccount(
                 draft = draft,
-                reminderDate = reminderDate,
-                reminderFrequency = reminderFrequency,
                 nowEpochMs = nowEpochMs,
               )
             }

@@ -70,6 +70,14 @@ object AccountEditLogic {
     nowEpochMs: Long = System.currentTimeMillis(),
     id: String = UUID.randomUUID().toString(),
   ): AccountItem {
+    val resolvedReminderDate =
+      reminderDate
+        ?: draft.sourceReportedAtEpochMs?.let {
+          java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneOffset.UTC).toLocalDate()
+        }
+        ?: java.time.Instant.ofEpochMilli(nowEpochMs).atZone(java.time.ZoneOffset.UTC).toLocalDate()
+    val resolvedReminderFrequency =
+      reminderFrequency ?: com.example.data.model.ReminderFrequency.MONTHLY
     val brand =
       InstitutionCatalog.matchByInstitutionName(draft.institutionName)
         ?: InstitutionCatalog.matchByInstitutionName(draft.rawInstitutionName)
@@ -78,8 +86,8 @@ object AccountEditLogic {
         title = brand?.name ?: draft.institutionName,
         category = draft.category,
         accountLabel = draft.accountLabel,
-        reminderDate = reminderDate,
-        reminderFrequency = reminderFrequency,
+        reminderDate = resolvedReminderDate,
+        reminderFrequency = resolvedReminderFrequency,
         nowEpochMs = nowEpochMs,
         id = id,
       )

@@ -400,6 +400,9 @@ class AccountMergeTest {
     val addedAaa = firstMerge.accounts.single { it.id == "exp_aaa" }
     assertEquals("AAA Daily Advantage (U.S. Bank)", addedAaa.institutionName)
     assertEquals("Credit Card", addedAaa.accountLabel)
+    assertEquals("2026-11-19", addedAaa.reminderAnchorDate)
+    assertEquals(ReminderFrequency.MONTHLY, addedAaa.reminderFrequency)
+    assertEquals(19, addedAaa.paymentDayOfMonth)
 
     val secondMerge =
       mergeProviderAccounts(

@@ -301,6 +301,38 @@ class ManualAccountLogicTest {
         .single()
     assertEquals(reportedAt, restored.sourceReportedAtEpochMs)
     assertEquals("2026-01-10", restored.reminderAnchorDate)
+
+    val defaulted =
+      AccountEditLogic.createExperianAccount(
+        draft =
+          ExperianAccountDraft(
+            institutionName = "Independent Bank",
+            category = AccountCategory.CREDIT_CARDS,
+            balanceCents = 11400L,
+            sourceReportedAtEpochMs = reportedAt,
+          ),
+        nowEpochMs = 1_767_225_600_000L,
+        id = "experian_2",
+      )
+    assertEquals("2025-01-03", defaulted.reminderAnchorDate)
+    assertEquals(ReminderFrequency.MONTHLY, defaulted.reminderFrequency)
+    assertEquals(3, defaulted.paymentDayOfMonth)
+
+    val fallbackDate =
+      AccountEditLogic.createExperianAccount(
+        draft =
+          ExperianAccountDraft(
+            institutionName = "Aidvantage",
+            category = AccountCategory.LOANS_MORTGAGE,
+            balanceCents = 5371700L,
+            sourceReportedAtEpochMs = null,
+          ),
+        nowEpochMs = LocalDate.of(2026, 12, 8).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+        id = "experian_3",
+      )
+    assertEquals("2026-12-08", fallbackDate.reminderAnchorDate)
+    assertEquals(ReminderFrequency.MONTHLY, fallbackDate.reminderFrequency)
+    assertEquals(8, fallbackDate.paymentDayOfMonth)
   }
 
   @Test
