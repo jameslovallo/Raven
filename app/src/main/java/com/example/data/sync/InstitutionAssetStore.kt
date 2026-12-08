@@ -51,10 +51,18 @@ class InstitutionAssetStore(private val context: Context) {
   suspend fun savePickedImage(uri: Uri): Result<String> =
     withContext(Dispatchers.IO) {
       runCatching {
+        // Read once so document providers that only expose a single stream open still work and
+        // so the image can be inspected and decoded from the same bytes.
+        val imageBytes =
+          context.contentResolver.openInputStream(uri)?.use { stream -> stream.readBytes() }
+            ?: throw IllegalStateException("Unable to read selected image")
+        if (imageBytes.isEmpty()) throw IllegalStateException("Unable to read selected image")
+
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        context.contentResolver.openInputStream(uri)?.use { stream ->
-          BitmapFactory.decodeStream(stream, null, bounds)
-        } ?: throw IllegalStateException("Unable to read selected image")
+        BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+          throw IllegalStateException("Unsupported image format")
+        }
 
         val maxDim = max(bounds.outWidth, bounds.outHeight)
         var sampleSize = 1
@@ -63,10 +71,8 @@ class InstitutionAssetStore(private val context: Context) {
         }
 
         val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-        val decoded =
-          context.contentResolver.openInputStream(uri)?.use { stream ->
-            BitmapFactory.decodeStream(stream, null, decodeOpts)
-          } ?: throw IllegalStateException("Unsupported image format")
+        val decoded = BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size, decodeOpts)
+          ?: throw IllegalStateException("Unsupported image format")
 
         val scaled = scaleDownIfNeeded(decoded, MAX_ASSET_DIMENSION_PX)
         val outBytes = ByteArrayOutputStream()
