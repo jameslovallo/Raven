@@ -128,21 +128,30 @@ object ExperianImportParser {
     hasAuthenticatedUi: Boolean,
     pageReady: Boolean,
     alreadyNavigated: Boolean,
-    sessionId: String? = null,
-    initialSessionId: String? = null,
+    hasSessionCookie: Boolean = false,
   ): Boolean {
-    if (alreadyNavigated || isExperianReportUrl(url) || !isExperianAppHost(url)) {
+    if (alreadyNavigated || !pageReady || isAuthUi) return false
+    if (isExperianReportUrl(url) || !isExperianAppHost(url)) {
       return false
     }
-    val hasSession = !sessionId.isNullOrBlank()
-    val sessionUpdated = hasSession && sessionId != initialSessionId
-    if (sessionUpdated) {
-      return true
-    }
-    if (!pageReady || isAuthUi || isExperianAuthUrl(url)) {
+    if (isExperianAuthUrl(url) && !hasAuthenticatedUi) {
       return false
     }
-    return hasSession || sawAuthFlow || hasAuthenticatedUi
+    return sawAuthFlow || hasAuthenticatedUi || hasSessionCookie
+  }
+
+  fun isExperianSessionAuthenticated(
+    url: String?,
+    isAuthUi: Boolean,
+    hasAuthenticatedUi: Boolean,
+    pageReady: Boolean,
+    sawAuthCompletion: Boolean,
+  ): Boolean {
+    if (isAuthUi) return false
+    if (isExperianAuthUrl(url) && !hasAuthenticatedUi) return false
+    if (!isExperianAppHost(url)) return false
+    if (hasAuthenticatedUi) return true
+    return pageReady && sawAuthCompletion
   }
 
   fun extractCookieValue(cookieHeader: String?, cookieName: String): String? {

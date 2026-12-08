@@ -67,6 +67,7 @@ class ExperianImportParserTest {
         hasAuthenticatedUi = false,
         pageReady = true,
         alreadyNavigated = false,
+        hasSessionCookie = true,
       )
     )
     assertTrue(
@@ -79,18 +80,6 @@ class ExperianImportParserTest {
         alreadyNavigated = false,
       )
     )
-    assertTrue(
-      ExperianImportParser.shouldNavigateToReportAfterAuth(
-        url = EXPERIAN_LOGIN_URL,
-        sawAuthFlow = true,
-        isAuthUi = true,
-        hasAuthenticatedUi = false,
-        pageReady = true,
-        alreadyNavigated = false,
-        sessionId = "fresh-session-123",
-        initialSessionId = null,
-      )
-    )
     assertFalse(
       ExperianImportParser.shouldNavigateToReportAfterAuth(
         url = EXPERIAN_LOGIN_URL,
@@ -99,20 +88,18 @@ class ExperianImportParserTest {
         hasAuthenticatedUi = false,
         pageReady = true,
         alreadyNavigated = false,
-        sessionId = "stale-session-001",
-        initialSessionId = "stale-session-001",
+        hasSessionCookie = true,
       )
     )
-    assertTrue(
+    assertFalse(
       ExperianImportParser.shouldNavigateToReportAfterAuth(
         url = EXPERIAN_LOGIN_URL,
         sawAuthFlow = true,
-        isAuthUi = true,
+        isAuthUi = false,
         hasAuthenticatedUi = false,
         pageReady = true,
         alreadyNavigated = false,
-        sessionId = "fresh-session-002",
-        initialSessionId = "stale-session-001",
+        hasSessionCookie = true,
       )
     )
     assertFalse(
@@ -123,8 +110,7 @@ class ExperianImportParserTest {
         hasAuthenticatedUi = true,
         pageReady = true,
         alreadyNavigated = false,
-        sessionId = "fresh-session-123",
-        initialSessionId = null,
+        hasSessionCookie = true,
       )
     )
     assertFalse(
@@ -155,6 +141,43 @@ class ExperianImportParserTest {
         hasAuthenticatedUi = true,
         pageReady = true,
         alreadyNavigated = true,
+      )
+    )
+
+    assertFalse(
+      ExperianImportParser.isExperianSessionAuthenticated(
+        url = EXPERIAN_LOGIN_URL,
+        isAuthUi = true,
+        hasAuthenticatedUi = false,
+        pageReady = true,
+        sawAuthCompletion = false,
+      )
+    )
+    assertFalse(
+      ExperianImportParser.isExperianSessionAuthenticated(
+        url = EXPERIAN_REPORT_URL,
+        isAuthUi = false,
+        hasAuthenticatedUi = false,
+        pageReady = false,
+        sawAuthCompletion = false,
+      )
+    )
+    assertTrue(
+      ExperianImportParser.isExperianSessionAuthenticated(
+        url = EXPERIAN_REPORT_URL,
+        isAuthUi = false,
+        hasAuthenticatedUi = false,
+        pageReady = true,
+        sawAuthCompletion = true,
+      )
+    )
+    assertTrue(
+      ExperianImportParser.isExperianSessionAuthenticated(
+        url = EXPERIAN_REPORT_URL,
+        isAuthUi = false,
+        hasAuthenticatedUi = true,
+        pageReady = true,
+        sawAuthCompletion = false,
       )
     )
   }

@@ -8,7 +8,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -271,7 +270,7 @@ class BrowserHelpersTest {
     composeTestRule
       .onNodeWithText("Sign in to Experian and open your credit report.", substring = true)
       .assertDoesNotExist()
-    composeTestRule.onNodeWithTag("experian_scan").assertIsNotEnabled()
+    composeTestRule.onNodeWithTag("experian_scan").assertDoesNotExist()
     val webViewBounds = composeTestRule.onNodeWithTag("experian_import_webview").getBoundsInRoot()
     val controlsBounds = composeTestRule.onNodeWithTag("experian_browser_controls").getBoundsInRoot()
     assertTrue(webViewBounds.left.value == 0f)

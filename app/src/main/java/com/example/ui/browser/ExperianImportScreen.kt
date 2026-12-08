@@ -94,11 +94,12 @@ import org.json.JSONTokener
 private class ExperianWebViewRef {
   var instance: WebView? = null
   var sawAuthFlow: Boolean = false
+  var sawAuthCompletion: Boolean = false
   var autoNavigatedToReport: Boolean = false
+  var autoRedirectCount: Int = 0
   var phoneHintRequested: Boolean = false
   var smsConsentActive: Boolean = false
   var smsConsentAttempts: Int = 0
-  var initialSessionId: String? = null
   var authPollRunnable: Runnable? = null
 }
 
@@ -126,11 +127,10 @@ fun ExperianImportScreen(
 ) {
   val context = LocalContext.current
   val lifecycleOwner = LocalLifecycleOwner.current
-  val webViewRef = remember {
-    ExperianWebViewRef().apply { initialSessionId = readExperianSessionId(EXPERIAN_LOGIN_URL) }
-  }
+  val webViewRef = remember { ExperianWebViewRef() }
   val mainHandler = remember { Handler(Looper.getMainLooper()) }
   var currentUrl by remember { mutableStateOf("") }
+  var isAuthenticated by remember { mutableStateOf(false) }
   var canGoBack by remember { mutableStateOf(false) }
   var canGoForward by remember { mutableStateOf(false) }
   var isLoading by remember { mutableStateOf(true) }
@@ -198,35 +198,16 @@ fun ExperianImportScreen(
     if (webViewRef.instance !== view) return
     val liveUrl = view.url.orEmpty()
     if (liveUrl.isNotBlank()) currentUrl = liveUrl
-    if (ExperianImportParser.isExperianReportUrl(liveUrl)) {
-      clearAuthPoll()
-      return
-    }
     if (ExperianImportParser.isExperianAuthUrl(liveUrl)) {
       webViewRef.sawAuthFlow = true
-      webViewRef.autoNavigatedToReport = false
+      webViewRef.sawAuthCompletion = false
+      isAuthenticated = false
     }
 
-    val liveSessionId = readExperianSessionId(liveUrl)
-    if (
-      ExperianImportParser.shouldNavigateToReportAfterAuth(
-        url = liveUrl,
-        sawAuthFlow = webViewRef.sawAuthFlow,
-        isAuthUi = true,
-        hasAuthenticatedUi = false,
-        pageReady = false,
-        alreadyNavigated = webViewRef.autoNavigatedToReport,
-        sessionId = liveSessionId,
-        initialSessionId = webViewRef.initialSessionId,
-      )
-    ) {
+    if (!ExperianImportParser.isExperianAppHost(liveUrl)) {
       clearAuthPoll()
-      webViewRef.autoNavigatedToReport = true
-      view.loadUrl(EXPERIAN_REPORT_URL)
       return
     }
-
-    if (!ExperianImportParser.isExperianAppHost(liveUrl)) return
 
     fun scheduleNextPoll(delayMs: Long) {
       clearAuthPoll()
@@ -256,12 +237,30 @@ fun ExperianImportScreen(
         val hasAuthenticatedUi = payload.optBoolean("hasAuthenticatedUi", false)
         val needsPhoneField = payload.optBoolean("needsPhoneField", false)
         val needsOtp = payload.optBoolean("needsOtp", false)
-        val sessionId = readExperianSessionId(inspectedUrl)
+        val hasSessionCookie = readExperianSessionId(inspectedUrl) != null
+        val onAuthUrl = ExperianImportParser.isExperianAuthUrl(inspectedUrl)
 
-        if (isAuthUi || ExperianImportParser.isExperianAuthUrl(inspectedUrl)) {
+        if (isAuthUi || (onAuthUrl && !hasAuthenticatedUi)) {
           webViewRef.sawAuthFlow = true
-          webViewRef.autoNavigatedToReport = false
+          webViewRef.sawAuthCompletion = false
+          isAuthenticated = false
+          if (isAuthUi && webViewRef.autoRedirectCount < 2) {
+            webViewRef.autoNavigatedToReport = false
+          }
+        } else if (ready && !isAuthUi && (webViewRef.sawAuthFlow || hasAuthenticatedUi)) {
+          webViewRef.sawAuthCompletion = true
         }
+
+        val authenticated =
+          ExperianImportParser.isExperianSessionAuthenticated(
+            url = inspectedUrl,
+            isAuthUi = isAuthUi,
+            hasAuthenticatedUi = hasAuthenticatedUi,
+            pageReady = ready,
+            sawAuthCompletion = webViewRef.sawAuthCompletion,
+          )
+        isAuthenticated = authenticated
+
         if (needsPhoneField) {
           requestPhoneHintIfNeeded()
         }
@@ -270,6 +269,7 @@ fun ExperianImportScreen(
         }
 
         if (
+          webViewRef.autoRedirectCount < 2 &&
           ExperianImportParser.shouldNavigateToReportAfterAuth(
             url = inspectedUrl,
             sawAuthFlow = webViewRef.sawAuthFlow,
@@ -277,15 +277,17 @@ fun ExperianImportScreen(
             hasAuthenticatedUi = hasAuthenticatedUi,
             pageReady = ready,
             alreadyNavigated = webViewRef.autoNavigatedToReport,
-            sessionId = sessionId,
-            initialSessionId = webViewRef.initialSessionId,
+            hasSessionCookie = hasSessionCookie,
           )
         ) {
           clearAuthPoll()
           webViewRef.autoNavigatedToReport = true
+          webViewRef.autoRedirectCount++
           view.loadUrl(EXPERIAN_REPORT_URL)
-        } else if (!ExperianImportParser.isExperianReportUrl(inspectedUrl)) {
-          val delayMs = if (!ready && attempt < 4) 700L else 1200L
+        } else if (ExperianImportParser.isExperianReportUrl(inspectedUrl) && authenticated) {
+          clearAuthPoll()
+        } else if (isAuthUi || onAuthUrl || attempt < 15) {
+          val delayMs = if (!ready && attempt < 4) 700L else 1500L
           scheduleNextPoll(delayMs)
         }
       }
@@ -384,8 +386,10 @@ fun ExperianImportScreen(
   fun scanReport() {
     val webView = webViewRef.instance
     val pageUrl = webView?.url
-    if (webView == null || !ExperianImportParser.isExperianReportUrl(pageUrl)) {
-      scanMessage = "Open your Experian credit report before scanning."
+    if (webView == null || !isAuthenticated || !ExperianImportParser.isExperianReportUrl(pageUrl)) {
+      scanMessage =
+        if (!isAuthenticated) "Sign in to Experian before scanning your credit report."
+        else "Open your Experian credit report before scanning."
       scanError = true
       return
     }
@@ -448,7 +452,9 @@ fun ExperianImportScreen(
     }
   }
 
-  val canScan = !isLoading && !isScanning && ExperianImportParser.isExperianReportUrl(currentUrl)
+  val isOnReportUrl = ExperianImportParser.isExperianReportUrl(currentUrl)
+  val canShowScan = isAuthenticated && isOnReportUrl
+  val canScan = canShowScan && !isLoading && !isScanning
   val validSelectedCount =
     editors.count { editor ->
       editor.selected &&
@@ -508,7 +514,8 @@ fun ExperianImportScreen(
                 scanMessage = null
                 if (ExperianImportParser.isExperianAuthUrl(url)) {
                   webViewRef.sawAuthFlow = true
-                  webViewRef.autoNavigatedToReport = false
+                  webViewRef.sawAuthCompletion = false
+                  isAuthenticated = false
                 }
               },
               onPageFinished = { view, url ->
@@ -573,15 +580,17 @@ fun ExperianImportScreen(
           modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
         )
       }
-      Button(
-        onClick = ::scanReport,
-        enabled = canScan,
-        modifier =
-          Modifier.fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp)
-            .testTag("experian_scan"),
-      ) {
-        Text(if (isScanning) "Scanning…" else "Scan Experian report")
+      if (canShowScan) {
+        Button(
+          onClick = ::scanReport,
+          enabled = canScan,
+          modifier =
+            Modifier.fillMaxWidth()
+              .padding(horizontal = 16.dp, vertical = 10.dp)
+              .testTag("experian_scan"),
+        ) {
+          Text(if (isScanning) "Scanning…" else "Scan Experian report")
+        }
       }
     } else {
       Column(modifier = Modifier.weight(1f).padding(horizontal = 16.dp)) {

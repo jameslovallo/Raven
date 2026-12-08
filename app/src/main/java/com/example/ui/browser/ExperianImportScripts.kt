@@ -27,7 +27,7 @@ internal object ExperianImportScripts {
       var hasReportSection = false;
       walkDeep(document, function(el){
         if (!el || el.nodeType !== 1) return;
-        if (el.matches && el.matches('#accountsCredit, #accountsAutoLoans, #accountsRealEstateLoans, #accountsStudentLoans, app-accounts')) {
+        if (el.matches && el.matches('#accountsCredit, #accountsAutoLoans, #accountsRealEstateLoans, #accountsStudentLoans, app-accounts, atlas-credit-list-row, [data-ecs-tt^="ecs-tt-report-ex-account-"]')) {
           hasReportSection = true;
         }
         if (el.tagName && el.tagName.toUpperCase() === 'INPUT' && visible(el) && !el.disabled && !el.readOnly) {
@@ -55,7 +55,7 @@ internal object ExperianImportScripts {
       if (singleCharCount >= 4) hasOtpInput = true;
       var hasOtpText = /\b(verification\s+code|6[- ]digit\s+code|enter\s+the\s+code|two-factor|one-time\s+passcode|security\s+code|sent\s+(?:a\s+)?code|verify\s+your\s+identity)\b/i.test(text);
       var hasLoginTitle = /\b(sign\s+in\s+to\s+your\s+account|sign\s+in|log\s+in|enter\s+(?:phone|username|email)|forgot\s+username|forgot\s+password|sign\s+in\s+with\s+passkey|verification\s+code|two-factor|one-time\s+passcode)\b/i.test(text);
-      var hasAuthOut = /\b(sign\s+out|log\s+out)\b/i.test(text) || hasReportSection;
+      var hasAuthOut = /\b(sign\s+out|log\s+out|balance\s+updated|closed\s+accounts)\b/i.test(text) || hasReportSection;
       var needsOtp = !hasAuthOut && (hasOtpInput || hasOtpText);
       var needsPhoneField = !hasAuthOut && !hasPassword && !needsOtp && hasEmptyPhoneInput;
       return JSON.stringify({
