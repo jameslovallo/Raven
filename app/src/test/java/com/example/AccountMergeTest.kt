@@ -1,9 +1,14 @@
 package com.example
 
+import com.example.core.AccountEditLogic
 import com.example.data.crypto.YamlCryptoEngine
+import com.example.data.manual.EXPERIAN_CONNECTION_ID
+import com.example.data.manual.EXPERIAN_REPORT_URL
+import com.example.data.manual.ExperianAccountDraft
 import com.example.data.model.AccountCategory
 import com.example.data.model.AccountItem
 import com.example.data.model.LinkedConnection
+import com.example.data.model.ReminderFrequency
 import com.example.data.model.SyncProvider
 import com.example.data.model.customInstitutionId
 import com.example.data.model.computeTotalAssetsCents
@@ -318,5 +323,93 @@ class AccountMergeTest {
     val merged = result.accounts.single()
     assertEquals("My Custom Bank", merged.institutionName)
     assertEquals(420, merged.balanceCents)
+  }
+
+  @Test
+  fun `experian batch merge updates matching existing and legacy accounts while adding new ones`() {
+    val legacyExperian =
+      AccountItem(
+        id = "legacy_exp_1",
+        institutionId = "independent_bank",
+        institutionName = "My Independent Card",
+        accountLabel = "Personal Cashback",
+        category = AccountCategory.CREDIT_CARDS,
+        balanceCents = 50_00L,
+        provider = SyncProvider.MANUAL,
+        manualSourceUrl = EXPERIAN_REPORT_URL,
+        reminderAnchorDate = "2026-12-20",
+        reminderFrequency = ReminderFrequency.MONTHLY,
+        isHidden = true,
+      )
+    val unrelatedManual =
+      AccountItem(
+        id = "cash_manual",
+        institutionId = "custom",
+        institutionName = "Cash Envelope",
+        category = AccountCategory.CHECKING,
+        balanceCents = 250_00L,
+        provider = SyncProvider.MANUAL,
+      )
+
+    val imported =
+      listOf(
+        AccountEditLogic.createExperianAccount(
+          draft =
+            ExperianAccountDraft(
+              institutionName = "Independent Bank",
+              category = AccountCategory.CREDIT_CARDS,
+              balanceCents = 114_00L,
+              sourceReportedAtEpochMs = 1_793_404_800_000L,
+              accountLabel = "Credit Card",
+              externalAccountId = "experian:cc:independentbank",
+            ),
+          id = "new_id_should_not_replace_legacy",
+        ),
+        AccountEditLogic.createExperianAccount(
+          draft =
+            ExperianAccountDraft(
+              institutionName = "US BANK/ACG AAA",
+              category = AccountCategory.CREDIT_CARDS,
+              balanceCents = 506_000L,
+              sourceReportedAtEpochMs = 1_795_046_400_000L,
+              accountLabel = "Credit Card",
+              externalAccountId = "experian:cc:aaausbank",
+            ),
+          id = "exp_aaa",
+        ),
+      )
+
+    val firstMerge =
+      mergeProviderAccounts(
+        existingAccounts = listOf(legacyExperian, unrelatedManual),
+        connectionId = EXPERIAN_CONNECTION_ID,
+        fetchedAccounts = imported,
+      )
+
+    assertEquals(3, firstMerge.accounts.size)
+    assertEquals(listOf("exp_aaa"), firstMerge.addedAccounts.map { it.id })
+
+    val updatedLegacy = firstMerge.accounts.single { it.id == "legacy_exp_1" }
+    assertEquals(114_00L, updatedLegacy.balanceCents)
+    assertEquals("My Independent Card", updatedLegacy.institutionName)
+    assertEquals("Personal Cashback", updatedLegacy.accountLabel)
+    assertTrue(updatedLegacy.isHidden)
+    assertEquals("2026-12-20", updatedLegacy.reminderAnchorDate)
+    assertEquals("experian:cc:independentbank", updatedLegacy.externalAccountId)
+
+    val addedAaa = firstMerge.accounts.single { it.id == "exp_aaa" }
+    assertEquals("AAA Daily Advantage (U.S. Bank)", addedAaa.institutionName)
+    assertEquals("Credit Card", addedAaa.accountLabel)
+
+    val secondMerge =
+      mergeProviderAccounts(
+        existingAccounts = firstMerge.accounts,
+        connectionId = EXPERIAN_CONNECTION_ID,
+        fetchedAccounts = listOf(imported[1].copy(balanceCents = 420_000L)),
+      )
+    assertEquals(3, secondMerge.accounts.size)
+    assertTrue(secondMerge.addedAccounts.isEmpty())
+    assertEquals(420_000L, secondMerge.accounts.single { it.id == "exp_aaa" }.balanceCents)
+    assertEquals(250_00L, secondMerge.accounts.single { it.id == "cash_manual" }.balanceCents)
   }
 }

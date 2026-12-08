@@ -1,6 +1,7 @@
 package com.example.data.manual
 
 import com.example.data.model.AccountCategory
+import com.example.data.model.InstitutionCatalog
 import java.net.URI
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -13,12 +14,16 @@ import org.json.JSONObject
 import org.json.JSONTokener
 
 const val EXPERIAN_REPORT_URL = "https://usa.experian.com/mfe/credit/report/experian/now"
+const val EXPERIAN_CONNECTION_ID = "experian_report"
 
 data class ExperianAccountDraft(
   val institutionName: String,
   val category: AccountCategory,
   val balanceCents: Long,
   val sourceReportedAtEpochMs: Long?,
+  val accountLabel: String = "",
+  val externalAccountId: String? = null,
+  val rawInstitutionName: String = institutionName,
 )
 
 data class ExperianScanResult(
@@ -27,6 +32,33 @@ data class ExperianScanResult(
 )
 
 object ExperianImportParser {
+  private val preserveAcronyms =
+    setOf(
+      "US",
+      "U.S.",
+      "UAS",
+      "CU",
+      "FCU",
+      "MSU",
+      "MSUFCU",
+      "FSB",
+      "NA",
+      "LLC",
+      "ACG",
+      "AAA",
+      "BMO",
+      "TD",
+      "PNC",
+      "HSBC",
+      "RBC",
+      "GE",
+      "GM",
+      "BMW",
+      "HELOC",
+      "IRA",
+      "MOHELA",
+    )
+
   private val dateFormatters =
     listOf(
       DateTimeFormatter.ISO_LOCAL_DATE,
@@ -135,19 +167,37 @@ object ExperianImportParser {
       )
     }
 
+    val occurrenceCounts = mutableMapOf<String, Int>()
     val accounts = buildList {
       for (index in 0 until rows.length()) {
         val row = rows.optJSONObject(index) ?: continue
-        val name = cleanInstitutionName(row.optString("institution"))
+        val cleanedRaw = cleanInstitutionName(row.optString("institution"))
         val rawBalance = row.optString("balanceText")
         val parsedBalance = CurrencyParser.parse(rawBalance) ?: continue
-        if (name.isBlank() || parsedBalance.cents == Long.MIN_VALUE) continue
+        if (cleanedRaw.isBlank() || parsedBalance.cents == Long.MIN_VALUE) continue
+
+        val sectionKind = row.optString("sectionKind").trim().lowercase(Locale.ROOT)
+        val category = inferCategory(sectionKind, cleanedRaw, row.optString("category"))
+        val matchedBrand = InstitutionCatalog.matchByInstitutionName(cleanedRaw)
+        val inferredInstitution = matchedBrand?.name ?: formatInstitutionDisplayName(cleanedRaw)
+        val inferredLabel = inferAccountLabel(sectionKind, cleanedRaw, category)
+        val sectionKey = sectionKeyFor(sectionKind, category)
+        val baseExternalKey =
+          "experian:$sectionKey:${compactKey(matchedBrand?.id ?: cleanedRaw)}"
+        val seenCount = (occurrenceCounts[baseExternalKey] ?: 0) + 1
+        occurrenceCounts[baseExternalKey] = seenCount
+        val externalAccountId =
+          if (seenCount == 1) baseExternalKey else "$baseExternalKey:$seenCount"
+
         add(
           ExperianAccountDraft(
-            institutionName = name,
-            category = parseCategory(row.optString("category")),
+            institutionName = inferredInstitution,
+            category = category,
             balanceCents = abs(parsedBalance.cents),
             sourceReportedAtEpochMs = parseReportedDate(row.optString("reportedDateText")),
+            accountLabel = inferredLabel,
+            externalAccountId = externalAccountId,
+            rawInstitutionName = cleanedRaw,
           )
         )
       }
@@ -162,15 +212,123 @@ object ExperianImportParser {
     }
   }
 
+  fun buildExternalAccountId(
+    category: AccountCategory,
+    institutionName: String,
+    occurrence: Int = 1,
+  ): String {
+    val sectionKey = sectionKeyFor("", category)
+    val brandId = InstitutionCatalog.matchByInstitutionName(institutionName)?.id
+    val base = "experian:$sectionKey:${compactKey(brandId ?: institutionName)}"
+    return if (occurrence <= 1) base else "$base:$occurrence"
+  }
+
+  fun formatInstitutionDisplayName(raw: String): String {
+    val cleaned = cleanInstitutionName(raw)
+    if (cleaned.isEmpty()) return ""
+    val letters = cleaned.filter { it.isLetter() }
+    val allCaps = letters.isNotEmpty() && letters.all { it.isUpperCase() }
+    if (!allCaps) return cleaned
+
+    return cleaned
+      .split(Regex("(?<=[/\\-])|(?=[/\\-])|\\s+"))
+      .filter { it.isNotEmpty() }
+      .joinToString(" ") { token ->
+        if (token == "/" || token == "-") {
+          token
+        } else {
+          val upper = token.uppercase(Locale.US)
+          if (upper in preserveAcronyms) {
+            upper
+          } else {
+            token.lowercase(Locale.US).replaceFirstChar { it.titlecase(Locale.US) }
+          }
+        }
+      }
+      .replace(" / ", "/")
+      .replace(" - ", "-")
+      .trim()
+  }
+
+  private fun inferAccountLabel(
+    sectionKind: String,
+    rawInstitution: String,
+    category: AccountCategory,
+  ): String {
+    val lower = rawInstitution.lowercase(Locale.US)
+    return when (sectionKind) {
+      "auto_loan" -> if ("lease" in lower) "Auto Lease" else "Auto Loan"
+      "real_estate" ->
+        if ("heloc" in lower || "home equity" in lower || "equity" in lower) "Home Equity Loan"
+        else "Mortgage"
+      "student_loan" -> "Student Loan"
+      "credit_card" ->
+        when {
+          "heloc" in lower || "line of credit" in lower || "credit line" in lower -> "Credit Line"
+          else -> "Credit Card"
+        }
+      else ->
+        when (category) {
+          AccountCategory.CREDIT_CARDS ->
+            if ("credit line" in lower || "line of credit" in lower) "Credit Line" else "Credit Card"
+          AccountCategory.LOANS_MORTGAGE ->
+            when {
+              "auto" in lower -> "Auto Loan"
+              "mortgage" in lower || "real estate" in lower -> "Mortgage"
+              "student" in lower -> "Student Loan"
+              else -> "Loan"
+            }
+          AccountCategory.CHECKING -> "Checking"
+          AccountCategory.SAVINGS -> "Savings"
+          AccountCategory.RETIREMENT -> "Retirement"
+        }
+    }
+  }
+
+  private fun inferCategory(
+    sectionKind: String,
+    rawInstitution: String,
+    rawCategory: String,
+  ): AccountCategory {
+    val parsed = runCatching { AccountCategory.valueOf(rawCategory) }.getOrNull()
+    val lower = rawInstitution.lowercase(Locale.US)
+    return when {
+      "checking" in lower && "credit" !in lower -> AccountCategory.CHECKING
+      "saving" in lower && "credit" !in lower -> AccountCategory.SAVINGS
+      "401k" in lower || "401(k)" in lower || "retirement" in lower -> AccountCategory.RETIREMENT
+      sectionKind == "auto_loan" || sectionKind == "real_estate" || sectionKind == "student_loan" ->
+        AccountCategory.LOANS_MORTGAGE
+      sectionKind == "credit_card" -> AccountCategory.CREDIT_CARDS
+      parsed != null -> parsed
+      else -> AccountCategory.CREDIT_CARDS
+    }
+  }
+
+  private fun sectionKeyFor(sectionKind: String, category: AccountCategory): String =
+    when (sectionKind) {
+      "credit_card" -> "cc"
+      "auto_loan" -> "auto"
+      "real_estate" -> "re"
+      "student_loan" -> "student"
+      else ->
+        when (category) {
+          AccountCategory.CREDIT_CARDS -> "cc"
+          AccountCategory.LOANS_MORTGAGE -> "loan"
+          AccountCategory.CHECKING -> "checking"
+          AccountCategory.SAVINGS -> "savings"
+          AccountCategory.RETIREMENT -> "retirement"
+        }
+    }
+
+  private fun compactKey(raw: String): String =
+    raw.lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }.ifBlank { "account" }
+
   private fun cleanInstitutionName(raw: String): String =
     raw.replace(Regex("\\s+"), " ")
       .replace(Regex("(?i)\\b(?:account|acct)(?:\\s+number)?\\s*(?:ending\\s+in\\s*)?[*xX•-]*\\s*\\d{3,}\\b"), "")
       .replace(Regex("\\s+[*xX•-]*\\s*\\d{4,}$"), "")
       .trim()
       .take(100)
-
-  private fun parseCategory(raw: String): AccountCategory =
-    runCatching { AccountCategory.valueOf(raw) }.getOrDefault(AccountCategory.CREDIT_CARDS)
 
   private fun parseReportedDate(raw: String): Long? {
     val date = raw.trim().trimEnd('.', ',', ':')

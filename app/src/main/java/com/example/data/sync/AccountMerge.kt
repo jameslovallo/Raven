@@ -1,7 +1,10 @@
 package com.example.data.sync
 
+import com.example.data.manual.EXPERIAN_CONNECTION_ID
+import com.example.data.manual.ExperianImportParser
 import com.example.data.model.AccountItem
 import com.example.data.model.SyncProvider
+import java.util.Locale
 
 /** Result of folding a fresh provider account list into the locally stored accounts. */
 data class AccountMergeResult(
@@ -11,19 +14,18 @@ data class AccountMergeResult(
 )
 
 /**
- * Merges the accounts a provider (SimpleFIN, Plaid) just returned for [connectionId] into
- * [existingAccounts].
+ * Merges the accounts a provider (SimpleFIN, Plaid, or Experian report batch) just returned for
+ * [connectionId] into [existingAccounts].
  *
- * - Accounts are matched by provider account id (`externalAccountId`). A match keeps the local id,
- *   the user's category choice and any custom label, and takes the fresh balance. An account that was
- *   previously stored under a different connection (for example after re-claiming a SimpleFIN setup
- *   token) is adopted by this connection instead of being duplicated.
+ * - Accounts are matched by provider account id (`externalAccountId`), or for legacy Experian
+ *   imports lacking an `externalAccountId` by Experian report URL, category, and institution. A match
+ *   keeps the local id, the user's category choice and any custom label, and takes the fresh balance.
+ *   An account that was previously stored under a different connection (for example after re-claiming
+ *   a SimpleFIN setup token) is adopted by this connection instead of being duplicated.
  * - Accounts the provider returns that are not known yet are added. Those listed in
- *   [excludedExternalAccountIds] (legacy "removed" accounts) are added as *hidden* so they stay out of
- *   the overview. Hidden accounts are never skipped: they keep syncing and keep their hidden flag.
- * - Accounts of this connection that the provider did not return are left untouched. A provider can
- *   omit accounts temporarily (an institution needing re-authentication) or permanently; either way
- *   we never delete user data here. Their balances simply stop updating.
+ *   [excludedExternalAccountIds] (legacy "removed" accounts) are added as *hidden* so they stay out
+ *   of the overview. Hidden accounts are never skipped: they keep syncing and keep their hidden flag.
+ * - Accounts of this connection that the provider did not return are left untouched.
  */
 fun mergeProviderAccounts(
   existingAccounts: List<AccountItem>,
@@ -46,17 +48,42 @@ fun mergeProviderAccounts(
     }
   }
 
+  val isExperianSync = connectionId == EXPERIAN_CONNECTION_ID
   val usedExtIds = mutableSetOf<String>()
   val merged =
     existingAccounts.map { prior ->
       val extId = prior.externalAccountId
-      val fresh =
-        if (extId != null && prior.provider != SyncProvider.MANUAL) {
+      val canMatchExtId =
+        extId != null && (prior.provider != SyncProvider.MANUAL || isExperianSync)
+      val directMatch =
+        if (canMatchExtId) {
           fetchedByExtId[extId]?.takeIf { it.provider == prior.provider }
         } else {
           null
         }
-      if (fresh != null && usedExtIds.add(extId!!)) {
+      val legacyExperianMatch =
+        if (
+          directMatch == null &&
+            isExperianSync &&
+            prior.provider == SyncProvider.MANUAL &&
+            extId == null &&
+            ExperianImportParser.isExperianReportUrl(prior.manualSourceUrl)
+        ) {
+          fetchedByExtId.values.firstOrNull { fresh ->
+            val freshExtId = fresh.externalAccountId
+            freshExtId != null &&
+              freshExtId !in usedExtIds &&
+              fresh.category == prior.category &&
+              (prior.institutionId == fresh.institutionId ||
+                normalizeInstitutionKey(prior.institutionName) ==
+                  normalizeInstitutionKey(fresh.institutionName))
+          }
+        } else {
+          null
+        }
+      val fresh = directMatch ?: legacyExperianMatch
+      val matchedExtId = fresh?.externalAccountId
+      if (fresh != null && matchedExtId != null && usedExtIds.add(matchedExtId)) {
         fresh.copy(
           id = prior.id,
           institutionId = fresh.institutionId,
@@ -67,6 +94,16 @@ fun mergeProviderAccounts(
           logoBase64 = fresh.logoBase64 ?: prior.logoBase64,
           logoUrl = fresh.logoUrl ?: prior.logoUrl,
           logoAssetName = prior.logoAssetName ?: fresh.logoAssetName,
+          manualSourceUrl = prior.manualSourceUrl ?: fresh.manualSourceUrl,
+          balanceLocator = prior.balanceLocator ?: fresh.balanceLocator,
+          paymentDayOfMonth =
+            if (prior.reminderAnchorDate != null || prior.paymentDayOfMonth != null) {
+              prior.paymentDayOfMonth
+            } else {
+              fresh.paymentDayOfMonth
+            },
+          reminderAnchorDate = prior.reminderAnchorDate ?: fresh.reminderAnchorDate,
+          reminderFrequency = prior.reminderFrequency ?: fresh.reminderFrequency,
         )
       } else {
         prior
@@ -103,3 +140,7 @@ fun mergeProviderAccounts(
 
   return AccountMergeResult(accounts = merged + added, addedAccounts = added)
 }
+
+private fun normalizeInstitutionKey(name: String): String =
+  name.lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }
+

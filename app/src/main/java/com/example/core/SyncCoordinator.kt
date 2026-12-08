@@ -1,6 +1,7 @@
 package com.example.core
 
 import android.net.Uri
+import com.example.data.manual.EXPERIAN_CONNECTION_ID
 import com.example.data.model.AccountItem
 import com.example.data.model.InstitutionCatalog
 import com.example.data.model.LinkedConnection
@@ -166,6 +167,57 @@ class SyncCoordinator(private val repository: RavenRepository) {
       )
   }
 
+  suspend fun syncExperianReportAccounts(
+    currentAccounts: List<AccountItem>,
+    currentConnections: List<LinkedConnection>,
+    importedAccounts: List<AccountItem>,
+  ): SyncWorkflowOutcome {
+    val merge =
+      repository.mergeSyncedAccounts(
+        existingAccounts = currentAccounts,
+        connectionId = EXPERIAN_CONNECTION_ID,
+        fetchedAccounts = importedAccounts,
+      )
+    repository.savePayload(merge.accounts, currentConnections)
+
+    val addedCount = merge.addedAccounts.size
+    val updatedCount = (importedAccounts.size - addedCount).coerceAtLeast(0)
+    val summary =
+      when {
+        addedCount > 0 && updatedCount > 0 ->
+          "Synced ${importedAccounts.size} Experian accounts ($addedCount added, $updatedCount updated)"
+        addedCount > 0 ->
+          "Synced $addedCount new account${if (addedCount == 1) "" else "s"} from Experian"
+        else ->
+          "Updated $updatedCount Experian account${if (updatedCount == 1) "" else "s"}"
+      }
+
+    val pushResult = pushCrossDeviceTargetsIfConfigured(merge.accounts, currentConnections)
+    return when {
+      pushResult.needsDriveResolution != null -> pushResult.needsDriveResolution
+      pushResult.error != null ->
+        SyncWorkflowOutcome.Error(
+          message = pushResult.error,
+          accounts = merge.accounts,
+          connections = currentConnections,
+        )
+      pushResult.syncedTargetCount > 0 ->
+        SyncWorkflowOutcome.Updated(
+          accounts = merge.accounts,
+          connections = currentConnections,
+          statusMessage = "$summary & synced cross-device backup",
+          shouldSyncReminders = true,
+        )
+      else ->
+        SyncWorkflowOutcome.Updated(
+          accounts = merge.accounts,
+          connections = currentConnections,
+          statusMessage = summary,
+          shouldSyncReminders = true,
+        )
+    }
+  }
+
   /**
    * Ordered full sync:
    * 1) Synchronize financial data from live Plaid / SimpleFIN connections.
@@ -202,49 +254,12 @@ class SyncCoordinator(private val repository: RavenRepository) {
       financialError = outcome.errors.firstOrNull()
     }
 
-    var deviceSyncedCount = 0
-    var deviceSyncError: String? = null
-    if (hasCrossDeviceTarget && !passphrase.isNullOrBlank()) {
-      val linkedApps = repository.linkedAppsFlow.first()
-      if (syncMeta.localFolderUri != null) {
-        repository
-          .pushToLocalFolder(currentAccounts, currentConnections, passphrase, linkedApps)
-          .onSuccess { deviceSyncedCount++ }
-          .onFailure { err -> deviceSyncError = err.message ?: "Local folder sync failed" }
-      }
-      if (syncMeta.driveAuthorized) {
-        repository.driveSyncManager
-          .requestAppDataAuthorization()
-          .onSuccess { outcome ->
-            when (outcome) {
-              is GoogleDriveAppDataSyncManager.AuthOutcome.Token -> {
-                repository
-                  .pushToGoogleDrive(
-                    outcome.accessToken,
-                    currentAccounts,
-                    currentConnections,
-                    passphrase,
-                    linkedApps,
-                  )
-                  .onSuccess { deviceSyncedCount++ }
-                  .onFailure { err -> deviceSyncError = err.message ?: "Drive sync failed" }
-              }
-              is GoogleDriveAppDataSyncManager.AuthOutcome.NeedsResolution -> {
-                return SyncWorkflowOutcome.NeedsDriveResolution(
-                  resolution = outcome.result,
-                  action = PendingDriveAction.PUSH,
-                  passphrase = passphrase,
-                  partialAccounts = currentAccounts,
-                  partialConnections = currentConnections,
-                )
-              }
-            }
-          }
-          .onFailure { err -> deviceSyncError = err.message ?: "Drive authorization failed" }
-      }
+    val pushResult = pushCrossDeviceTargetsIfConfigured(currentAccounts, currentConnections)
+    if (pushResult.needsDriveResolution != null) {
+      return pushResult.needsDriveResolution
     }
 
-    val combinedError = financialError ?: deviceSyncError
+    val combinedError = financialError ?: pushResult.error
     if (combinedError != null) {
       return SyncWorkflowOutcome.Error(
         message = combinedError,
@@ -255,11 +270,11 @@ class SyncCoordinator(private val repository: RavenRepository) {
 
     val message =
       when {
-        financialRefreshedCount > 0 && deviceSyncedCount > 0 ->
+        financialRefreshedCount > 0 && pushResult.syncedTargetCount > 0 ->
           "Synced accounts & cross-device backup"
         financialRefreshedCount > 0 ->
           "Refreshed $financialRefreshedCount live connection(s)"
-        deviceSyncedCount > 0 -> "Cross-device backup synced"
+        pushResult.syncedTargetCount > 0 -> "Cross-device backup synced"
         else -> "Sync complete"
       }
     return SyncWorkflowOutcome.Updated(
@@ -268,6 +283,72 @@ class SyncCoordinator(private val repository: RavenRepository) {
       statusMessage = message,
       shouldSyncReminders = initialConnections.isNotEmpty(),
     )
+  }
+
+  private data class CrossDevicePushResult(
+    val syncedTargetCount: Int = 0,
+    val error: String? = null,
+    val needsDriveResolution: SyncWorkflowOutcome.NeedsDriveResolution? = null,
+  )
+
+  private suspend fun pushCrossDeviceTargetsIfConfigured(
+    accounts: List<AccountItem>,
+    connections: List<LinkedConnection>,
+  ): CrossDevicePushResult {
+    val syncMeta = repository.syncMetadataFlow.first()
+    val passphrase = repository.getSavedPassphrase()
+    val hasCrossDeviceTarget =
+      !passphrase.isNullOrBlank() &&
+        (syncMeta.localFolderUri != null || syncMeta.driveAuthorized)
+    if (!hasCrossDeviceTarget || passphrase.isNullOrBlank()) {
+      return CrossDevicePushResult()
+    }
+
+    var deviceSyncedCount = 0
+    var deviceSyncError: String? = null
+    val linkedApps = repository.linkedAppsFlow.first()
+
+    if (syncMeta.localFolderUri != null) {
+      repository
+        .pushToLocalFolder(accounts, connections, passphrase, linkedApps)
+        .onSuccess { deviceSyncedCount++ }
+        .onFailure { err -> deviceSyncError = err.message ?: "Local folder sync failed" }
+    }
+    if (syncMeta.driveAuthorized) {
+      repository.driveSyncManager
+        .requestAppDataAuthorization()
+        .onSuccess { outcome ->
+          when (outcome) {
+            is GoogleDriveAppDataSyncManager.AuthOutcome.Token -> {
+              repository
+                .pushToGoogleDrive(
+                  outcome.accessToken,
+                  accounts,
+                  connections,
+                  passphrase,
+                  linkedApps,
+                )
+                .onSuccess { deviceSyncedCount++ }
+                .onFailure { err -> deviceSyncError = err.message ?: "Drive sync failed" }
+            }
+            is GoogleDriveAppDataSyncManager.AuthOutcome.NeedsResolution -> {
+              return CrossDevicePushResult(
+                syncedTargetCount = deviceSyncedCount,
+                needsDriveResolution =
+                  SyncWorkflowOutcome.NeedsDriveResolution(
+                    resolution = outcome.result,
+                    action = PendingDriveAction.PUSH,
+                    passphrase = passphrase,
+                    partialAccounts = accounts,
+                    partialConnections = connections,
+                  ),
+              )
+            }
+          }
+        }
+        .onFailure { err -> deviceSyncError = err.message ?: "Drive authorization failed" }
+    }
+    return CrossDevicePushResult(syncedTargetCount = deviceSyncedCount, error = deviceSyncError)
   }
 
   suspend fun linkAndSyncLocalFolder(

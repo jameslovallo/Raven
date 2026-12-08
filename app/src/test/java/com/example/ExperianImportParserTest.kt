@@ -3,6 +3,8 @@ package com.example
 import com.example.data.manual.EXPERIAN_REPORT_URL
 import com.example.data.manual.ExperianImportParser
 import com.example.data.model.AccountCategory
+import com.example.data.model.InstitutionCatalog
+import com.example.ui.browser.ExperianImportScripts
 import java.time.LocalDate
 import java.time.ZoneOffset
 import org.json.JSONArray
@@ -116,7 +118,7 @@ class ExperianImportParserTest {
   }
 
   @Test
-  fun `parses account suggestions and keeps reported date separate`() {
+  fun `infers institutions, account labels, categories, and deterministic ids from Experian report rows`() {
     val payload =
       JSONObject()
         .put("url", EXPERIAN_REPORT_URL)
@@ -126,17 +128,59 @@ class ExperianImportParserTest {
           JSONArray()
             .put(
               JSONObject()
+                .put("institution", "INDEPENDENTBANK")
+                .put("balanceText", "$114")
+                .put("reportedDateText", "Oct 31, 2026")
+                .put("category", "CREDIT_CARDS")
+                .put("sectionKind", "credit_card")
+            )
+            .put(
+              JSONObject()
+                .put("institution", "UAS/LAKE TRUST CREDIT")
+                .put("balanceText", "$35,560")
+                .put("reportedDateText", "Oct 31, 2026")
+                .put("category", "CREDIT_CARDS")
+                .put("sectionKind", "credit_card")
+            )
+            .put(
+              JSONObject()
+                .put("institution", "US BANK/ACG AAA")
+                .put("balanceText", "$5,060")
+                .put("reportedDateText", "Nov 19, 2026")
+                .put("category", "CREDIT_CARDS")
+                .put("sectionKind", "credit_card")
+            )
+            .put(
+              JSONObject()
                 .put("institution", "Capital One Card ****1234")
                 .put("balanceText", "-$1,234.56")
                 .put("reportedDateText", "Jan 3, 2025")
                 .put("category", "CREDIT_CARDS")
+                .put("sectionKind", "credit_card")
             )
             .put(
               JSONObject()
-                .put("institution", "Auto Lender Account ending in 987654")
-                .put("balanceText", "$0")
+                .put("institution", "ACME AUTO FINANCE Account ending in 987654")
+                .put("balanceText", "$25,304")
+                .put("reportedDateText", "Nov 14, 2026")
+                .put("category", "LOANS_MORTGAGE")
+                .put("sectionKind", "auto_loan")
+            )
+            .put(
+              JSONObject()
+                .put("institution", "ONITY MORTGAGE")
+                .put("balanceText", "$45,705")
+                .put("reportedDateText", "Nov 10, 2026")
+                .put("category", "LOANS_MORTGAGE")
+                .put("sectionKind", "real_estate")
+            )
+            .put(
+              JSONObject()
+                .put("institution", "AIDVANTAGE")
+                .put("balanceText", "$53,717")
                 .put("reportedDateText", "12/31/25")
                 .put("category", "LOANS_MORTGAGE")
+                .put("sectionKind", "student_loan")
             )
             .put(
               JSONObject()
@@ -149,15 +193,67 @@ class ExperianImportParserTest {
     val result = ExperianImportParser.parseJavascriptResult(JSONObject.quote(payload.toString()))
 
     assertEquals(null, result.error)
-    assertEquals(2, result.accounts.size)
-    assertEquals("Capital One Card", result.accounts[0].institutionName)
-    assertEquals(AccountCategory.CREDIT_CARDS, result.accounts[0].category)
-    assertEquals(123456L, result.accounts[0].balanceCents)
-    assertEquals(epochDay("2025-01-03"), result.accounts[0].sourceReportedAtEpochMs)
-    assertEquals("Auto Lender", result.accounts[1].institutionName)
-    assertEquals(AccountCategory.LOANS_MORTGAGE, result.accounts[1].category)
-    assertEquals(0L, result.accounts[1].balanceCents)
-    assertEquals(epochDay("2025-12-31"), result.accounts[1].sourceReportedAtEpochMs)
+    assertEquals(7, result.accounts.size)
+
+    assertEquals("Independent Bank", result.accounts[0].institutionName)
+    assertEquals("Credit Card", result.accounts[0].accountLabel)
+    assertEquals(11400L, result.accounts[0].balanceCents)
+    assertEquals(epochDay("2026-10-31"), result.accounts[0].sourceReportedAtEpochMs)
+    assertEquals("experian:cc:independentbank", result.accounts[0].externalAccountId)
+
+    assertEquals("Lake Trust Credit Union", result.accounts[1].institutionName)
+    assertEquals(3556000L, result.accounts[1].balanceCents)
+    assertEquals("experian:cc:laketrust", result.accounts[1].externalAccountId)
+
+    assertEquals("AAA Daily Advantage (U.S. Bank)", result.accounts[2].institutionName)
+    assertEquals("Credit Card", result.accounts[2].accountLabel)
+    assertEquals(506000L, result.accounts[2].balanceCents)
+    assertEquals(epochDay("2026-11-19"), result.accounts[2].sourceReportedAtEpochMs)
+    assertEquals("experian:cc:aaausbank", result.accounts[2].externalAccountId)
+
+    assertEquals("Capital One", result.accounts[3].institutionName)
+    assertEquals(123456L, result.accounts[3].balanceCents)
+    assertEquals(epochDay("2025-01-03"), result.accounts[3].sourceReportedAtEpochMs)
+
+    assertEquals("Acme Auto Finance", result.accounts[4].institutionName)
+    assertEquals("Auto Loan", result.accounts[4].accountLabel)
+    assertEquals(AccountCategory.LOANS_MORTGAGE, result.accounts[4].category)
+    assertEquals(2530400L, result.accounts[4].balanceCents)
+
+    assertEquals("Onity Mortgage", result.accounts[5].institutionName)
+    assertEquals("Mortgage", result.accounts[5].accountLabel)
+    assertEquals(AccountCategory.LOANS_MORTGAGE, result.accounts[5].category)
+    assertEquals(4570500L, result.accounts[5].balanceCents)
+
+    assertEquals("Aidvantage", result.accounts[6].institutionName)
+    assertEquals("Student Loan", result.accounts[6].accountLabel)
+    assertEquals(epochDay("2025-12-31"), result.accounts[6].sourceReportedAtEpochMs)
+  }
+
+  @Test
+  fun `institution catalog matches co-branded and abbreviated Experian strings cleanly`() {
+    assertEquals("aaa_us_bank", InstitutionCatalog.matchByInstitutionName("US BANK/ACG AAA")?.id)
+    assertEquals("aaa_us_bank", InstitutionCatalog.matchByInstitutionName("USBANK/ACG AAA")?.id)
+    assertEquals("lake_trust", InstitutionCatalog.matchByInstitutionName("UAS/LAKE TRUST CREDIT")?.id)
+    assertEquals("lake_trust", InstitutionCatalog.matchByInstitutionName("UAS/LAKETRUST CREDIT")?.id)
+    assertEquals("uas", InstitutionCatalog.matchByInstitutionName("UAS")?.id)
+    assertEquals("independent_bank", InstitutionCatalog.matchByInstitutionName("INDEPENDENT BANK")?.id)
+    assertEquals("independent_bank", InstitutionCatalog.matchByInstitutionName("INDEPENDENTBANK")?.id)
+    assertEquals("us_bank", InstitutionCatalog.matchByInstitutionName("U.S. Bank")?.id)
+  }
+
+  @Test
+  fun `Experian scanner script handles Shadow DOM Atlas rows and all report sections`() {
+    val script = ExperianImportScripts.SCAN_REPORT
+    assertTrue(script.contains("#accountsCredit"))
+    assertTrue(script.contains("#accountsAutoLoans"))
+    assertTrue(script.contains("#accountsRealEstateLoans"))
+    assertTrue(script.contains("#accountsStudentLoans"))
+    assertTrue(script.contains("shadowRoot"))
+    assertTrue(script.contains("ATLAS-CREDIT-LIST-ROW"))
+    assertTrue(script.contains("cr-accounts-link-"))
+    assertTrue(script.contains("app-self-reported-accounts"))
+    assertTrue(script.contains("credit-cards-perks-desktop"))
   }
 
   @Test

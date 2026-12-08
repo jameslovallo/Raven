@@ -303,21 +303,30 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
     val validDrafts = drafts.filter { it.institutionName.isNotBlank() && it.balanceCents >= 0L }
     if (validDrafts.isEmpty()) return
     viewModelScope.launch {
-      accountWriteMutex.withLock {
-        val imported =
-          validDrafts.map { draft ->
-            AccountEditLogic.createExperianAccount(
-              draft = draft,
-              reminderDate = reminderDate,
-              reminderFrequency = reminderFrequency,
+      syncingFlow.value = true
+      clearMessages()
+      try {
+        accountWriteMutex.withLock {
+          val nowEpochMs = System.currentTimeMillis()
+          val imported =
+            validDrafts.map { draft ->
+              AccountEditLogic.createExperianAccount(
+                draft = draft,
+                reminderDate = reminderDate,
+                reminderFrequency = reminderFrequency,
+                nowEpochMs = nowEpochMs,
+              )
+            }
+          applyOutcome(
+            syncCoordinator.syncExperianReportAccounts(
+              currentAccounts = accountsFlow.value,
+              currentConnections = connectionsFlow.value,
+              importedAccounts = imported,
             )
-          }
-        val updated = accountsFlow.value + imported
-        accountsFlow.value = updated
-        repository.savePayload(updated, connectionsFlow.value)
-        imported.forEach { PaymentReminders.schedule(getApplication(), it) }
-        statusFlow.value =
-          "Added ${imported.size} account${if (imported.size == 1) "" else "s"} from Experian"
+          )
+        }
+      } finally {
+        syncingFlow.value = false
       }
     }
   }
@@ -867,14 +876,20 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
         statusFlow.value = outcome.statusMessage
       }
       is SyncWorkflowOutcome.NeedsDriveResolution -> {
-        outcome.partialAccounts?.let { accountsFlow.value = it }
+        outcome.partialAccounts?.let {
+          accountsFlow.value = it
+          PaymentReminders.syncAll(getApplication(), it)
+        }
         outcome.partialConnections?.let { connectionsFlow.value = it }
         pendingDriveAction = outcome.action
         pendingDrivePassphrase = outcome.passphrase
         resolutionFlow.value = outcome.resolution
       }
       is SyncWorkflowOutcome.Error -> {
-        outcome.accounts?.let { accountsFlow.value = it }
+        outcome.accounts?.let {
+          accountsFlow.value = it
+          PaymentReminders.syncAll(getApplication(), it)
+        }
         outcome.connections?.let { connectionsFlow.value = it }
         errorFlow.value = outcome.message
       }

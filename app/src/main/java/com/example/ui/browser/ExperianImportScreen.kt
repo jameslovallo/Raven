@@ -62,6 +62,7 @@ import com.example.data.manual.ExperianScanResult
 import com.example.data.model.AccountCategory
 import com.example.data.model.AccountItem
 import com.example.data.model.ReminderFrequency
+import com.example.data.model.formatCurrencyCents
 import com.example.ui.components.ReminderScheduleRow
 import java.time.Instant
 import java.time.LocalDate
@@ -80,11 +81,14 @@ private class ExperianWebViewRef {
 
 private data class ExperianAccountEditor(
   val institutionName: String,
+  val accountLabel: String,
   val category: AccountCategory,
   val balanceInput: String,
   val sourceReportedAtEpochMs: Long?,
+  val externalAccountId: String?,
+  val rawInstitutionName: String,
   val selected: Boolean,
-  val possibleDuplicate: Boolean,
+  val existingBalanceCents: Long?,
 )
 
 @Composable
@@ -205,21 +209,41 @@ fun ExperianImportScreen(
         } else {
           editors =
             found.map { draft ->
-              val duplicate = existingAccounts.any { account ->
-                account.category == draft.category &&
-                  normalizeInstitution(account.institutionName) ==
-                    normalizeInstitution(draft.institutionName)
-              }
+              val matchedExisting =
+                existingAccounts.firstOrNull { account ->
+                  draft.externalAccountId != null && account.externalAccountId == draft.externalAccountId
+                }
+                  ?: existingAccounts.firstOrNull { account ->
+                    account.category == draft.category &&
+                      (account.externalAccountId == null || account.externalAccountId == draft.externalAccountId) &&
+                      normalizeInstitution(account.institutionName) ==
+                        normalizeInstitution(draft.institutionName)
+                  }
               ExperianAccountEditor(
-                institutionName = draft.institutionName,
-                category = draft.category,
+                institutionName = matchedExisting?.institutionName ?: draft.institutionName,
+                accountLabel =
+                  matchedExisting?.accountLabel?.ifBlank { draft.accountLabel }
+                    ?: draft.accountLabel,
+                category = matchedExisting?.category ?: draft.category,
                 balanceInput = String.format(Locale.US, "%.2f", draft.balanceCents / 100.0),
                 sourceReportedAtEpochMs = draft.sourceReportedAtEpochMs,
-                selected = !duplicate,
-                possibleDuplicate = duplicate,
+                externalAccountId = matchedExisting?.externalAccountId ?: draft.externalAccountId,
+                rawInstitutionName = draft.rawInstitutionName,
+                selected = true,
+                existingBalanceCents = matchedExisting?.balanceCents,
               )
             }
-          scanMessage = "Found ${found.size} account${if (found.size == 1) "" else "s"}. Review before adding."
+          val updateCount = editors.count { it.existingBalanceCents != null }
+          val newCount = editors.size - updateCount
+          scanMessage =
+            when {
+              updateCount > 0 && newCount > 0 ->
+                "Found ${found.size} accounts ($newCount new, $updateCount existing). Review before syncing."
+              updateCount > 0 ->
+                "Found ${found.size} existing account${if (found.size == 1) "" else "s"}. Review before syncing."
+              else ->
+                "Found ${found.size} account${if (found.size == 1) "" else "s"}. Review before syncing."
+            }
           scanError = false
         }
       }
@@ -274,8 +298,8 @@ fun ExperianImportScreen(
           val webView = createSecureWebView(ctx)
           webView.webChromeClient =
             createSecureWebChromeClient { progress ->
-              isLoading = progress < 100
               if (progress >= 100) {
+                isLoading = false
                 val activeView = webViewRef.instance
                 canGoBack = activeView?.canGoBack() == true
                 canGoForward = activeView?.canGoForward() == true
@@ -315,6 +339,9 @@ fun ExperianImportScreen(
               },
               onUrlChanged = { view, url ->
                 currentUrl = url
+                if (ExperianImportParser.isExperianReportUrl(url)) {
+                  isLoading = false
+                }
                 canGoBack = view.canGoBack()
                 canGoForward = view.canGoForward()
                 inspectAuthAndNavigate(view)
@@ -414,6 +441,9 @@ fun ExperianImportScreen(
                     category = editor.category,
                     balanceCents = cents,
                     sourceReportedAtEpochMs = editor.sourceReportedAtEpochMs,
+                    accountLabel = editor.accountLabel.trim(),
+                    externalAccountId = editor.externalAccountId,
+                    rawInstitutionName = editor.rawInstitutionName,
                   )
                 }
               if (accepted.isNotEmpty()) onImport(accepted, reminderDate, reminderFrequency)
@@ -421,7 +451,7 @@ fun ExperianImportScreen(
             enabled = validSelectedCount > 0,
             modifier = Modifier.weight(1f).testTag("experian_import_button"),
           ) {
-            Text("Add $validSelectedCount")
+            Text("Sync $validSelectedCount")
           }
         }
       }
@@ -489,7 +519,7 @@ private fun ExperianAccountEditorCard(
           modifier = Modifier.testTag("experian_account_selected_$index"),
         )
         Text(
-          text = "Add account",
+          text = if (editor.existingBalanceCents != null) "Update existing account" else "Add new account",
           style = MaterialTheme.typography.titleSmall,
           modifier = Modifier.weight(1f),
         )
@@ -500,6 +530,13 @@ private fun ExperianAccountEditorCard(
         label = { Text("Institution") },
         singleLine = true,
         modifier = Modifier.fillMaxWidth().testTag("experian_institution_$index"),
+      )
+      OutlinedTextField(
+        value = editor.accountLabel,
+        onValueChange = { onChange(editor.copy(accountLabel = it)) },
+        label = { Text("Account label") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth().testTag("experian_label_$index"),
       )
       OutlinedTextField(
         value = editor.balanceInput,
@@ -529,11 +566,11 @@ private fun ExperianAccountEditorCard(
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
-      if (editor.possibleDuplicate) {
+      editor.existingBalanceCents?.let { existingCents ->
         Text(
-          text = "An account with this institution and category already exists; review before adding.",
+          text = "Synced account (current ${formatCurrencyCents(existingCents)})",
           style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.tertiary,
+          color = MaterialTheme.colorScheme.primary,
         )
       }
     }

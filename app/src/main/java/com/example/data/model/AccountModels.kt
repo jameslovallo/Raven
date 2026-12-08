@@ -155,8 +155,18 @@ object InstitutionCatalog {
         defaultCategory = AccountCategory.CHECKING,
         brandColorHex = 0xFF006B77,
         accentColorHex = 0xFFA6E3E9,
-        aliases = listOf("lake trust"),
+        aliases = listOf("lake trust", "laketrust", "lake trust credit"),
         domain = "laketrust.org",
+      ),
+      InstitutionBrand(
+        id = "independent_bank",
+        name = "Independent Bank",
+        shortCode = "IB",
+        defaultCategory = AccountCategory.CHECKING,
+        brandColorHex = 0xFF00563F,
+        accentColorHex = 0xFFFFFFFF,
+        aliases = listOf("independent bank", "independentbank"),
+        domain = "independentbank.com",
       ),
       InstitutionBrand("chase", "Chase", "CH", AccountCategory.CHECKING, 0xFF117ACA, 0xFFFFFFFF, domain = "chase.com"),
       InstitutionBrand(
@@ -212,7 +222,7 @@ object InstitutionCatalog {
         defaultCategory = AccountCategory.CREDIT_CARDS,
         brandColorHex = 0xFFC8102E,
         accentColorHex = 0xFFFFFFFF,
-        aliases = listOf("aaa", "aaa credit card", "aaa daily", "aaa travel"),
+        aliases = listOf("aaa", "aaa credit card", "aaa daily", "aaa travel", "acg aaa"),
         domain = "usbank.com",
       ),
       InstitutionBrand(
@@ -338,13 +348,72 @@ object InstitutionCatalog {
   fun findById(id: String): InstitutionBrand? = institutions.firstOrNull { it.id == id }
 
   fun matchByInstitutionName(name: String): InstitutionBrand? {
-    val normalized = name.trim().lowercase(Locale.US)
+    val normalized = name.trim().lowercase(Locale.US).replace(Regex("\\s+"), " ")
     if (normalized.isEmpty()) return null
-    return institutions.firstOrNull { brand ->
-      normalized.contains(brand.name.lowercase(Locale.US)) ||
-        brand.name.lowercase(Locale.US).contains(normalized) ||
-        brand.aliases.any { alias -> normalized.contains(alias) }
+    val compactQuery = normalized.filter { it.isLetterOrDigit() }
+
+    return institutions
+      .mapNotNull { brand ->
+        val score = matchScore(normalized, compactQuery, brand)
+        if (score > 0) brand to score else null
+      }
+      .maxByOrNull { it.second }
+      ?.first
+  }
+
+  private fun matchScore(
+    normalizedQuery: String,
+    compactQuery: String,
+    brand: InstitutionBrand,
+  ): Int {
+    val brandLower = brand.name.lowercase(Locale.US)
+    val candidates = (listOf(brandLower) + brand.aliases.map { it.lowercase(Locale.US) }).distinct()
+
+    if (candidates.any { it == normalizedQuery }) return 100_000
+    val brandCompact = brandLower.filter { it.isLetterOrDigit() }
+    if (compactQuery.length >= 5 && compactQuery == brandCompact) return 90_000
+
+    var best = 0
+    if (normalizedQuery.length >= 3 && brandLower.contains(normalizedQuery)) {
+      best = maxOf(best, 20_000 + normalizedQuery.length)
     }
+
+    for (candidate in candidates) {
+      if (containsBoundaryTerm(normalizedQuery, candidate)) {
+        best = maxOf(best, 1_000 + candidate.length * 100)
+      }
+      val candidateCompact = candidate.filter { it.isLetterOrDigit() }
+      if (candidateCompact.length >= 6 && compactQuery.contains(candidateCompact)) {
+        best = maxOf(best, 800 + candidateCompact.length * 100)
+      }
+    }
+
+    // Co-branded products (e.g. "AAA Daily Advantage (U.S. Bank)") should outrank generic parent banks
+    // when both the product brand and parent bank appear in an Experian string like "US BANK/ACG AAA".
+    if (best > 0 && brandLower.contains("(")) {
+      val parentPart = brandLower.substringAfter("(").substringBefore(")").trim()
+      val parentCompact = parentPart.filter { it.isLetterOrDigit() }
+      if (
+        (parentPart.length >= 4 && containsBoundaryTerm(normalizedQuery, parentPart)) ||
+          (parentCompact.length >= 6 && compactQuery.contains(parentCompact))
+      ) {
+        best += 5_000
+      }
+    }
+    return best
+  }
+
+  private fun containsBoundaryTerm(haystack: String, needle: String): Boolean {
+    if (needle.isEmpty()) return false
+    var index = haystack.indexOf(needle)
+    while (index >= 0) {
+      val beforeOk = index == 0 || !haystack[index - 1].isLetterOrDigit()
+      val afterIdx = index + needle.length
+      val afterOk = afterIdx >= haystack.length || !haystack[afterIdx].isLetterOrDigit()
+      if (beforeOk && afterOk) return true
+      index = haystack.indexOf(needle, index + 1)
+    }
+    return false
   }
 }
 

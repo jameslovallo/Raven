@@ -1,7 +1,9 @@
 package com.example.core
 
+import com.example.data.manual.EXPERIAN_CONNECTION_ID
 import com.example.data.manual.EXPERIAN_REPORT_URL
 import com.example.data.manual.ExperianAccountDraft
+import com.example.data.manual.ExperianImportParser
 import com.example.data.model.AccountCategory
 import com.example.data.model.AccountItem
 import com.example.data.model.InstitutionCatalog
@@ -68,18 +70,28 @@ object AccountEditLogic {
     nowEpochMs: Long = System.currentTimeMillis(),
     id: String = UUID.randomUUID().toString(),
   ): AccountItem {
+    val brand =
+      InstitutionCatalog.matchByInstitutionName(draft.institutionName)
+        ?: InstitutionCatalog.matchByInstitutionName(draft.rawInstitutionName)
     val base =
       createManualAccount(
-        title = draft.institutionName,
+        title = brand?.name ?: draft.institutionName,
         category = draft.category,
+        accountLabel = draft.accountLabel,
         reminderDate = reminderDate,
         reminderFrequency = reminderFrequency,
         nowEpochMs = nowEpochMs,
         id = id,
       )
+    val externalId =
+      draft.externalAccountId?.takeIf { it.isNotBlank() }
+        ?: ExperianImportParser.buildExternalAccountId(draft.category, draft.institutionName)
     return base.copy(
       balanceCents = if (draft.balanceCents == Long.MIN_VALUE) 0L else abs(draft.balanceCents),
       sourceReportedAtEpochMs = draft.sourceReportedAtEpochMs,
+      connectionId = EXPERIAN_CONNECTION_ID,
+      externalAccountId = externalId,
+      logoUrl = institutionIconUrl(brand?.domain),
       manualSourceUrl = EXPERIAN_REPORT_URL,
     )
   }
