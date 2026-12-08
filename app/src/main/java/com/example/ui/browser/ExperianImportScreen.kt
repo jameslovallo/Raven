@@ -1,5 +1,11 @@
 package com.example.ui.browser
 
+import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Handler
 import android.os.Looper
 import android.view.ViewGroup
@@ -7,6 +13,9 @@ import android.webkit.CookieManager
 import android.webkit.WebView
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -47,18 +56,27 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.core.os.BundleCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.manual.CurrencyParser
+import com.example.data.manual.EXPERIAN_LOGIN_URL
 import com.example.data.manual.EXPERIAN_REPORT_URL
 import com.example.data.manual.ExperianAccountDraft
 import com.example.data.manual.ExperianImportParser
 import com.example.data.manual.ExperianScanResult
+import com.google.android.gms.auth.api.identity.GetPhoneNumberHintIntentRequest
+import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.auth.api.phone.SmsRetriever
+import com.google.android.gms.common.api.CommonStatusCodes
+import com.google.android.gms.common.api.Status
 import com.example.data.model.AccountCategory
 import com.example.data.model.AccountItem
 import com.example.data.model.ReminderFrequency
@@ -77,6 +95,11 @@ private class ExperianWebViewRef {
   var instance: WebView? = null
   var sawAuthFlow: Boolean = false
   var autoNavigatedToReport: Boolean = false
+  var phoneHintRequested: Boolean = false
+  var smsConsentActive: Boolean = false
+  var smsConsentAttempts: Int = 0
+  var initialSessionId: String? = null
+  var authPollRunnable: Runnable? = null
 }
 
 private data class ExperianAccountEditor(
@@ -101,8 +124,11 @@ fun ExperianImportScreen(
     reminderFrequency: ReminderFrequency?,
   ) -> Unit,
 ) {
+  val context = LocalContext.current
   val lifecycleOwner = LocalLifecycleOwner.current
-  val webViewRef = remember { ExperianWebViewRef() }
+  val webViewRef = remember {
+    ExperianWebViewRef().apply { initialSessionId = readExperianSessionId(EXPERIAN_LOGIN_URL) }
+  }
   val mainHandler = remember { Handler(Looper.getMainLooper()) }
   var currentUrl by remember { mutableStateOf("") }
   var canGoBack by remember { mutableStateOf(false) }
@@ -116,17 +142,98 @@ fun ExperianImportScreen(
   var reminderDate by remember { mutableStateOf(LocalDate.now().plusDays(30)) }
   var reminderFrequency by remember { mutableStateOf(ReminderFrequency.MONTHLY) }
 
+  fun clearAuthPoll() {
+    webViewRef.authPollRunnable?.let { mainHandler.removeCallbacks(it) }
+    webViewRef.authPollRunnable = null
+  }
+
+  val phoneHintLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+      if (result.resultCode == Activity.RESULT_OK && result.data != null) {
+        val activity = context.findActivity() ?: return@rememberLauncherForActivityResult
+        val rawPhone =
+          runCatching {
+            Identity.getSignInClient(activity).getPhoneNumberFromIntent(result.data)
+          }.getOrNull()
+        val formatted = ExperianImportParser.normalizePhoneHintForLogin(rawPhone)
+        if (formatted.isNotBlank()) {
+          webViewRef.instance?.evaluateJavascript(
+            ExperianImportScripts.fillLoginIdentifier(formatted),
+            null,
+          )
+        }
+      }
+    }
+
+  fun requestPhoneHintIfNeeded() {
+    if (webViewRef.phoneHintRequested) return
+    val activity = context.findActivity() ?: return
+    webViewRef.phoneHintRequested = true
+    runCatching {
+      val request = GetPhoneNumberHintIntentRequest.builder().build()
+      Identity.getSignInClient(activity)
+        .getPhoneNumberHintIntent(request)
+        .addOnSuccessListener { pendingIntent ->
+          runCatching {
+            phoneHintLauncher.launch(
+              IntentSenderRequest.Builder(pendingIntent.intentSender).build()
+            )
+          }
+        }
+    }
+  }
+
+  fun startSmsUserConsentIfNeeded() {
+    if (webViewRef.smsConsentActive || webViewRef.smsConsentAttempts >= 2) return
+    webViewRef.smsConsentActive = true
+    webViewRef.smsConsentAttempts++
+    runCatching {
+      SmsRetriever.getClient(context)
+        .startSmsUserConsent(null)
+        .addOnFailureListener { webViewRef.smsConsentActive = false }
+    }.onFailure { webViewRef.smsConsentActive = false }
+  }
+
   fun inspectAuthAndNavigate(view: WebView, attempt: Int = 0) {
     if (webViewRef.instance !== view) return
     val liveUrl = view.url.orEmpty()
     if (liveUrl.isNotBlank()) currentUrl = liveUrl
+    if (ExperianImportParser.isExperianReportUrl(liveUrl)) {
+      clearAuthPoll()
+      return
+    }
     if (ExperianImportParser.isExperianAuthUrl(liveUrl)) {
       webViewRef.sawAuthFlow = true
       webViewRef.autoNavigatedToReport = false
+    }
+
+    val liveSessionId = readExperianSessionId(liveUrl)
+    if (
+      ExperianImportParser.shouldNavigateToReportAfterAuth(
+        url = liveUrl,
+        sawAuthFlow = webViewRef.sawAuthFlow,
+        isAuthUi = true,
+        hasAuthenticatedUi = false,
+        pageReady = false,
+        alreadyNavigated = webViewRef.autoNavigatedToReport,
+        sessionId = liveSessionId,
+        initialSessionId = webViewRef.initialSessionId,
+      )
+    ) {
+      clearAuthPoll()
+      webViewRef.autoNavigatedToReport = true
+      view.loadUrl(EXPERIAN_REPORT_URL)
       return
     }
-    if (ExperianImportParser.isExperianReportUrl(liveUrl)) return
+
     if (!ExperianImportParser.isExperianAppHost(liveUrl)) return
+
+    fun scheduleNextPoll(delayMs: Long) {
+      clearAuthPoll()
+      val runnable = Runnable { inspectAuthAndNavigate(view, attempt + 1) }
+      webViewRef.authPollRunnable = runnable
+      mainHandler.postDelayed(runnable, delayMs)
+    }
 
     runCatching {
       view.evaluateJavascript(ExperianImportScripts.INSPECT_AUTH_STATE) { encoded ->
@@ -137,17 +244,32 @@ fun ExperianImportScreen(
             is String -> runCatching { JSONObject(decoded) }.getOrNull()
             is JSONObject -> decoded
             else -> null
-          } ?: return@evaluateJavascript
+          }
+        if (payload == null) {
+          if (attempt < 5) scheduleNextPoll(900L)
+          return@evaluateJavascript
+        }
         val inspectedUrl = payload.optString("url").ifBlank { view.url.orEmpty() }
         if (inspectedUrl.isNotBlank()) currentUrl = inspectedUrl
         val ready = payload.optBoolean("ready", false)
         val isAuthUi = payload.optBoolean("isAuthUi", false)
         val hasAuthenticatedUi = payload.optBoolean("hasAuthenticatedUi", false)
+        val needsPhoneField = payload.optBoolean("needsPhoneField", false)
+        val needsOtp = payload.optBoolean("needsOtp", false)
+        val sessionId = readExperianSessionId(inspectedUrl)
 
         if (isAuthUi || ExperianImportParser.isExperianAuthUrl(inspectedUrl)) {
           webViewRef.sawAuthFlow = true
           webViewRef.autoNavigatedToReport = false
-        } else if (
+        }
+        if (needsPhoneField) {
+          requestPhoneHintIfNeeded()
+        }
+        if (needsOtp) {
+          startSmsUserConsentIfNeeded()
+        }
+
+        if (
           ExperianImportParser.shouldNavigateToReportAfterAuth(
             url = inspectedUrl,
             sawAuthFlow = webViewRef.sawAuthFlow,
@@ -155,13 +277,80 @@ fun ExperianImportScreen(
             hasAuthenticatedUi = hasAuthenticatedUi,
             pageReady = ready,
             alreadyNavigated = webViewRef.autoNavigatedToReport,
+            sessionId = sessionId,
+            initialSessionId = webViewRef.initialSessionId,
           )
         ) {
+          clearAuthPoll()
           webViewRef.autoNavigatedToReport = true
           view.loadUrl(EXPERIAN_REPORT_URL)
-        } else if (!ready && attempt < 3) {
-          mainHandler.postDelayed({ inspectAuthAndNavigate(view, attempt + 1) }, 700L)
+        } else if (!ExperianImportParser.isExperianReportUrl(inspectedUrl)) {
+          val delayMs = if (!ready && attempt < 4) 700L else 1200L
+          scheduleNextPoll(delayMs)
         }
+      }
+    }
+  }
+
+  val smsConsentLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+      webViewRef.smsConsentActive = false
+      if (result.resultCode == Activity.RESULT_OK) {
+        val message = result.data?.getStringExtra(SmsRetriever.EXTRA_SMS_MESSAGE)
+        val code = ExperianImportParser.extractVerificationCode(message)
+        val view = webViewRef.instance
+        if (!code.isNullOrBlank() && view != null) {
+          view.evaluateJavascript(ExperianImportScripts.fillVerificationCode(code)) {
+            mainHandler.postDelayed({ inspectAuthAndNavigate(view) }, 600L)
+          }
+        }
+      }
+    }
+
+  DisposableEffect(context) {
+    val receiver =
+      object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context?, intent: Intent?) {
+          if (intent?.action != SmsRetriever.SMS_RETRIEVED_ACTION) return
+          webViewRef.smsConsentActive = false
+          val extras = intent.extras ?: return
+          val status =
+            BundleCompat.getParcelable(extras, SmsRetriever.EXTRA_STATUS, Status::class.java)
+              ?: return
+          when (status.statusCode) {
+            CommonStatusCodes.SUCCESS -> {
+              val consentIntent =
+                BundleCompat.getParcelable(
+                  extras,
+                  SmsRetriever.EXTRA_CONSENT_INTENT,
+                  Intent::class.java,
+                )
+              if (consentIntent != null) {
+                runCatching { smsConsentLauncher.launch(consentIntent) }
+              }
+            }
+            CommonStatusCodes.TIMEOUT -> {
+              webViewRef.smsConsentActive = false
+            }
+          }
+        }
+      }
+    val filter = IntentFilter(SmsRetriever.SMS_RETRIEVED_ACTION)
+    val registered =
+      runCatching {
+        ContextCompat.registerReceiver(
+          context,
+          receiver,
+          filter,
+          SmsRetriever.SEND_PERMISSION,
+          null,
+          ContextCompat.RECEIVER_EXPORTED,
+        )
+        true
+      }.getOrDefault(false)
+    onDispose {
+      if (registered) {
+        runCatching { context.unregisterReceiver(receiver) }
       }
     }
   }
@@ -171,17 +360,22 @@ fun ExperianImportScreen(
       LifecycleEventObserver { _, event ->
         val webView = webViewRef.instance ?: return@LifecycleEventObserver
         when (event) {
-          Lifecycle.Event.ON_PAUSE -> runCatching { webView.onPause() }
+          Lifecycle.Event.ON_PAUSE -> {
+            clearAuthPoll()
+            runCatching { webView.onPause() }
+          }
           Lifecycle.Event.ON_RESUME ->
             runCatching {
               webView.onResume()
               webView.invalidate()
+              inspectAuthAndNavigate(webView)
             }
           else -> Unit
         }
       }
     lifecycleOwner.lifecycle.addObserver(observer)
     onDispose {
+      clearAuthPoll()
       mainHandler.removeCallbacksAndMessages(null)
       lifecycleOwner.lifecycle.removeObserver(observer)
     }
@@ -332,6 +526,7 @@ fun ExperianImportScreen(
                 scanError = true
               },
               onRenderProcessGone = {
+                clearAuthPoll()
                 mainHandler.removeCallbacksAndMessages(null)
                 webViewRef.instance = null
                 isLoading = false
@@ -348,11 +543,12 @@ fun ExperianImportScreen(
               },
             )
           webViewRef.instance = webView
-          webView.loadUrl(EXPERIAN_REPORT_URL)
+          webView.loadUrl(EXPERIAN_LOGIN_URL)
           container.addView(webView)
           container
         },
         onRelease = { container ->
+          clearAuthPoll()
           mainHandler.removeCallbacksAndMessages(null)
           val webView = webViewRef.instance ?: (container.getChildAt(0) as? WebView)
           webViewRef.instance = null
@@ -590,3 +786,27 @@ private fun formatReportedDate(epochMs: Long): String =
     .atZone(ZoneOffset.UTC)
     .toLocalDate()
     .format(DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US))
+
+private fun readExperianSessionId(currentPageUrl: String?): String? =
+  runCatching {
+    val manager = CookieManager.getInstance()
+    val urls =
+      listOfNotNull(
+          currentPageUrl?.takeIf { it.isNotBlank() },
+          EXPERIAN_LOGIN_URL,
+          "https://usa.experian.com",
+          "https://www.experian.com",
+          "https://experian.com",
+        )
+        .distinct()
+    urls.firstNotNullOfOrNull { targetUrl ->
+      ExperianImportParser.extractCookieValue(manager.getCookie(targetUrl), "session_id")
+    }
+  }.getOrNull()
+
+private tailrec fun Context.findActivity(): Activity? =
+  when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+  }

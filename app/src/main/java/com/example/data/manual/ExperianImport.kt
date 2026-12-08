@@ -13,6 +13,7 @@ import kotlin.math.abs
 import org.json.JSONObject
 import org.json.JSONTokener
 
+const val EXPERIAN_LOGIN_URL = "https://usa.experian.com/login/index"
 const val EXPERIAN_REPORT_URL = "https://usa.experian.com/mfe/credit/report/experian/now"
 const val EXPERIAN_CONNECTION_ID = "experian_report"
 
@@ -127,16 +128,72 @@ object ExperianImportParser {
     hasAuthenticatedUi: Boolean,
     pageReady: Boolean,
     alreadyNavigated: Boolean,
+    sessionId: String? = null,
+    initialSessionId: String? = null,
   ): Boolean {
-    if (alreadyNavigated || !pageReady || isAuthUi) return false
-    if (isExperianReportUrl(url) || isExperianAuthUrl(url) || !isExperianAppHost(url)) {
+    if (alreadyNavigated || isExperianReportUrl(url) || !isExperianAppHost(url)) {
       return false
     }
-    return sawAuthFlow || hasAuthenticatedUi
+    val hasSession = !sessionId.isNullOrBlank()
+    val sessionUpdated = hasSession && sessionId != initialSessionId
+    if (sessionUpdated) {
+      return true
+    }
+    if (!pageReady || isAuthUi || isExperianAuthUrl(url)) {
+      return false
+    }
+    return hasSession || sawAuthFlow || hasAuthenticatedUi
+  }
+
+  fun extractCookieValue(cookieHeader: String?, cookieName: String): String? {
+    if (cookieHeader.isNullOrBlank() || cookieName.isBlank()) return null
+    val target = cookieName.lowercase(Locale.ROOT)
+    return cookieHeader
+      .split(';')
+      .asSequence()
+      .mapNotNull { part ->
+        val trimmed = part.trim()
+        val eq = trimmed.indexOf('=')
+        if (eq <= 0) return@mapNotNull null
+        val name = trimmed.substring(0, eq).trim().lowercase(Locale.ROOT)
+        val value = trimmed.substring(eq + 1).trim().trim('"')
+        if (name == target) value else null
+      }
+      .firstOrNull { value ->
+        value.isNotBlank() &&
+          !value.equals("null", ignoreCase = true) &&
+          !value.equals("undefined", ignoreCase = true) &&
+          !value.equals("deleted", ignoreCase = true) &&
+          !value.equals("expired", ignoreCase = true)
+      }
+  }
+
+  fun hasSessionIdCookie(cookieHeader: String?): Boolean =
+    extractCookieValue(cookieHeader, "session_id") != null
+
+  fun normalizePhoneHintForLogin(rawPhone: String?): String {
+    val trimmed = rawPhone?.trim().orEmpty()
+    if (trimmed.isEmpty()) return ""
+    val digits = trimmed.filter { it.isDigit() }
+    return when {
+      digits.length == 11 && digits.startsWith("1") -> digits.drop(1)
+      digits.length == 10 -> digits
+      else -> trimmed
+    }
+  }
+
+  fun extractVerificationCode(smsMessage: String?): String? {
+    val text = smsMessage?.trim().orEmpty()
+    if (text.isEmpty()) return null
+    OTP_CONTEXT_PATTERN.find(text)?.groupValues?.getOrNull(1)?.let { return it }
+    return SIX_DIGIT_PATTERN.find(text)?.groupValues?.getOrNull(1)
   }
 
   private val AUTH_URL_PATTERN =
     Regex("(?:^|[/=?&_\\-])(login|signin|sign-in|signon|auth|oauth|sso|idp|mfa|otp|2fa|verify|verification|passkey|challenge|forgot|reset|register|enroll|logout|signout)(?:[/=?&_\\-]|$)")
+  private val OTP_CONTEXT_PATTERN =
+    Regex("(?i)(?:security|verification|passcode|one[- ]time|otp|experian|code|pin)[^\\d]{0,40}(\\d{6})\\b")
+  private val SIX_DIGIT_PATTERN = Regex("\\b(\\d{6})\\b")
 
   fun parseJavascriptResult(encodedResult: String?): ExperianScanResult {
     if (encodedResult.isNullOrBlank() || encodedResult == "null") {

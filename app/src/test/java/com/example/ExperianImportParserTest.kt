@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.data.manual.EXPERIAN_LOGIN_URL
 import com.example.data.manual.EXPERIAN_REPORT_URL
 import com.example.data.manual.ExperianImportParser
 import com.example.data.model.AccountCategory
@@ -12,6 +13,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -50,6 +52,8 @@ class ExperianImportParserTest {
 
   @Test
   fun `detects Experian auth pages and post-authentication redirect candidates`() {
+    assertEquals("https://usa.experian.com/login/index", EXPERIAN_LOGIN_URL)
+    assertTrue(ExperianImportParser.isExperianAuthUrl(EXPERIAN_LOGIN_URL))
     assertTrue(ExperianImportParser.isExperianAuthUrl("https://usa.experian.com/login"))
     assertTrue(ExperianImportParser.isExperianAuthUrl("https://usa.experian.com/mfe/signin"))
     assertTrue(ExperianImportParser.isExperianAuthUrl("https://accounts.google.com/o/oauth2/v2/auth"))
@@ -75,6 +79,42 @@ class ExperianImportParserTest {
         alreadyNavigated = false,
       )
     )
+    assertTrue(
+      ExperianImportParser.shouldNavigateToReportAfterAuth(
+        url = EXPERIAN_LOGIN_URL,
+        sawAuthFlow = true,
+        isAuthUi = true,
+        hasAuthenticatedUi = false,
+        pageReady = true,
+        alreadyNavigated = false,
+        sessionId = "fresh-session-123",
+        initialSessionId = null,
+      )
+    )
+    assertFalse(
+      ExperianImportParser.shouldNavigateToReportAfterAuth(
+        url = EXPERIAN_LOGIN_URL,
+        sawAuthFlow = true,
+        isAuthUi = true,
+        hasAuthenticatedUi = false,
+        pageReady = true,
+        alreadyNavigated = false,
+        sessionId = "stale-session-001",
+        initialSessionId = "stale-session-001",
+      )
+    )
+    assertTrue(
+      ExperianImportParser.shouldNavigateToReportAfterAuth(
+        url = EXPERIAN_LOGIN_URL,
+        sawAuthFlow = true,
+        isAuthUi = true,
+        hasAuthenticatedUi = false,
+        pageReady = true,
+        alreadyNavigated = false,
+        sessionId = "fresh-session-002",
+        initialSessionId = "stale-session-001",
+      )
+    )
     assertFalse(
       ExperianImportParser.shouldNavigateToReportAfterAuth(
         url = EXPERIAN_REPORT_URL,
@@ -83,6 +123,8 @@ class ExperianImportParserTest {
         hasAuthenticatedUi = true,
         pageReady = true,
         alreadyNavigated = false,
+        sessionId = "fresh-session-123",
+        initialSessionId = null,
       )
     )
     assertFalse(
@@ -115,6 +157,48 @@ class ExperianImportParserTest {
         alreadyNavigated = true,
       )
     )
+  }
+
+  @Test
+  fun `parses session_id cookies, phone hints, and 6-digit SMS verification codes`() {
+    assertEquals(
+      "abc123XYZ",
+      ExperianImportParser.extractCookieValue("foo=bar; session_id=abc123XYZ; theme=dark", "session_id"),
+    )
+    assertTrue(ExperianImportParser.hasSessionIdCookie("a=1; SESSION_ID=\"tok_999\""))
+    assertFalse(ExperianImportParser.hasSessionIdCookie("a=1; session_id=; theme=light"))
+    assertFalse(ExperianImportParser.hasSessionIdCookie("session_id=deleted"))
+    assertNull(ExperianImportParser.extractCookieValue("other=value", "session_id"))
+
+    assertEquals("5552345678", ExperianImportParser.normalizePhoneHintForLogin("+15552345678"))
+    assertEquals("5552345678", ExperianImportParser.normalizePhoneHintForLogin("+1 (555) 234-5678"))
+    assertEquals("5552345678", ExperianImportParser.normalizePhoneHintForLogin("555-234-5678"))
+    assertEquals("+447911123456", ExperianImportParser.normalizePhoneHintForLogin("+447911123456"))
+    assertEquals("", ExperianImportParser.normalizePhoneHintForLogin("   "))
+
+    assertEquals(
+      "482910",
+      ExperianImportParser.extractVerificationCode("Experian: Your security code is 482910. Do not share it."),
+    )
+    assertEquals(
+      "004192",
+      ExperianImportParser.extractVerificationCode("004192 is your Experian one-time verification code."),
+    )
+    assertNull(ExperianImportParser.extractVerificationCode("Call 800-555-1234 for Experian support."))
+    assertNull(ExperianImportParser.extractVerificationCode(null))
+
+    val inspectScript = ExperianImportScripts.INSPECT_AUTH_STATE
+    assertTrue(inspectScript.contains("needsPhoneField"))
+    assertTrue(inspectScript.contains("needsOtp"))
+    assertTrue(inspectScript.contains("shadowRoot"))
+
+    val fillPhoneScript = ExperianImportScripts.fillLoginIdentifier("5552345678")
+    assertTrue(fillPhoneScript.contains("\"5552345678\""))
+    assertTrue(fillPhoneScript.contains("HTMLInputElement"))
+
+    val fillOtpScript = ExperianImportScripts.fillVerificationCode("482910")
+    assertTrue(fillOtpScript.contains("\"482910\""))
+    assertTrue(fillOtpScript.contains("maxlength"))
   }
 
   @Test
