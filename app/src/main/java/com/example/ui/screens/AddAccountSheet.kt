@@ -207,7 +207,7 @@ private fun ConnectChoiceButton(
   Surface(
     onClick = onClick,
     shape = RoundedCornerShape(20.dp),
-    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    color = MaterialTheme.colorScheme.surfaceContainer,
     modifier = Modifier.fillMaxWidth().testTag(tag),
   ) {
     Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {

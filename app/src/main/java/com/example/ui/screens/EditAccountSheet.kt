@@ -198,7 +198,7 @@ fun EditAccountSheet(
       } else {
         Surface(
           shape = RoundedCornerShape(16.dp),
-          color = MaterialTheme.colorScheme.surfaceContainerHigh,
+          color = MaterialTheme.colorScheme.surfaceContainer,
           modifier = Modifier.fillMaxWidth().testTag("readonly_synced_balance"),
         ) {
           Row(
