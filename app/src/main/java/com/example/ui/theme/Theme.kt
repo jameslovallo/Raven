@@ -99,7 +99,7 @@ object RavenTonalRoles {
   /** Elevated cards sitting directly on topBackdrop (summary grid cards and settings cards). */
   @Composable
   fun topBackdropCard(): androidx.compose.ui.graphics.Color =
-    if (isDark()) MaterialTheme.colorScheme.surfaceContainerHigh
+    if (isDark()) MaterialTheme.colorScheme.surfaceContainerHighest
     else MaterialTheme.colorScheme.surfaceContainerLowest
 
   /** Rounded-top container holding the pager and bottom navigation below the summary grid. */

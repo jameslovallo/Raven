@@ -31,6 +31,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -231,19 +232,22 @@ fun ManualBrowserScreen(
     }
   }
 
-  Box(modifier = Modifier.fillMaxSize()) {
-    Box(
-      modifier =
-        Modifier.fillMaxSize()
-          .background(MaterialTheme.colorScheme.surface)
-          .clickable(
-            interactionSource = remember { MutableInteractionSource() },
-            indication = null,
-            onClick = {},
-          )
-    )
-
-    Column(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+  Surface(
+    modifier = Modifier.fillMaxSize(),
+    color = MaterialTheme.colorScheme.surface,
+    contentColor = MaterialTheme.colorScheme.onSurface,
+  ) {
+    Box(modifier = Modifier.fillMaxSize()) {
+      Box(
+        modifier =
+          Modifier.fillMaxSize()
+            .clickable(
+              interactionSource = remember { MutableInteractionSource() },
+              indication = null,
+              onClick = {},
+            )
+      )
+      Column(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
       BrowserToolbar(
         account = account,
       )
@@ -438,6 +442,7 @@ fun ManualBrowserScreen(
           runCatching { webViewRef.instance?.evaluateJavascript(script, null) }
         },
       )
+      }
     }
   }
 

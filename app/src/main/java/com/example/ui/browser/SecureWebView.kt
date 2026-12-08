@@ -97,11 +97,13 @@ open class SecureWebViewClient(
   onPageFinished: (WebView, String) -> Unit,
   onPageError: (WebView) -> Unit = {},
   onRenderProcessGone: (didCrash: Boolean) -> Unit = {},
+  onUrlChanged: (WebView, String) -> Unit = { _, _ -> },
 ) : WebViewClient() {
   private val onPageStartedCallback = onPageStarted
   private val onPageFinishedCallback = onPageFinished
   private val onPageErrorCallback = onPageError
   private val onRenderProcessGoneCallback = onRenderProcessGone
+  private val onUrlChangedCallback = onUrlChanged
 
   override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
     val target = request?.url?.toString()
@@ -124,6 +126,13 @@ open class SecureWebViewClient(
     runCatching { CookieManager.getInstance().flush() }
     if (view != null && !url.isNullOrBlank()) {
       onPageFinishedCallback(view, url)
+    }
+  }
+
+  override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+    super.doUpdateVisitedHistory(view, url, isReload)
+    if (view != null && !url.isNullOrBlank() && isAllowedWebUrl(url)) {
+      onUrlChangedCallback(view, url)
     }
   }
 

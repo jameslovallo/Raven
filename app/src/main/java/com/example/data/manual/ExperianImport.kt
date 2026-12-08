@@ -52,13 +52,59 @@ object ExperianImportParser {
 
   fun isExperianReportUrl(url: String?): Boolean {
     val uri = url?.let { runCatching { URI(it) }.getOrNull() } ?: return false
-    val path = uri.path?.lowercase(Locale.ROOT) ?: return false
+    val path = (uri.path?.lowercase(Locale.ROOT) ?: return false).trimEnd('/')
     return uri.scheme.equals("https", ignoreCase = true) &&
       uri.host.equals("usa.experian.com", ignoreCase = true) &&
       uri.userInfo == null &&
       (uri.port == -1 || uri.port == 443) &&
-      (path == "/mfe/credit/report" || path.startsWith("/mfe/credit/report/"))
+      path == "/mfe/credit/report/experian/now"
   }
+
+  fun isExperianAppHost(url: String?): Boolean {
+    val uri = url?.let { runCatching { URI(it) }.getOrNull() } ?: return false
+    val host = uri.host?.lowercase(Locale.ROOT) ?: return false
+    return uri.scheme.equals("https", ignoreCase = true) &&
+      uri.userInfo == null &&
+      (uri.port == -1 || uri.port == 443) &&
+      (host == "experian.com" || host.endsWith(".experian.com"))
+  }
+
+  fun isExperianAuthUrl(url: String?): Boolean {
+    val uri = url?.let { runCatching { URI(it) }.getOrNull() } ?: return false
+    val host = uri.host?.lowercase(Locale.ROOT) ?: return false
+    if (
+      host == "accounts.google.com" ||
+        host == "appleid.apple.com" ||
+        host.startsWith("login.") ||
+        host.startsWith("signin.") ||
+        host.startsWith("auth.") ||
+        host.startsWith("sso.") ||
+        host.startsWith("idp.")
+    ) {
+      return true
+    }
+    val combined =
+      "${uri.path.orEmpty()}?${uri.query.orEmpty()}".lowercase(Locale.ROOT)
+    return AUTH_URL_PATTERN.containsMatchIn(combined)
+  }
+
+  fun shouldNavigateToReportAfterAuth(
+    url: String?,
+    sawAuthFlow: Boolean,
+    isAuthUi: Boolean,
+    hasAuthenticatedUi: Boolean,
+    pageReady: Boolean,
+    alreadyNavigated: Boolean,
+  ): Boolean {
+    if (alreadyNavigated || !pageReady || isAuthUi) return false
+    if (isExperianReportUrl(url) || isExperianAuthUrl(url) || !isExperianAppHost(url)) {
+      return false
+    }
+    return sawAuthFlow || hasAuthenticatedUi
+  }
+
+  private val AUTH_URL_PATTERN =
+    Regex("(?:^|[/=?&_\\-])(login|signin|sign-in|signon|auth|oauth|sso|idp|mfa|otp|2fa|verify|verification|passkey|challenge|forgot|reset|register|enroll|logout|signout)(?:[/=?&_\\-]|$)")
 
   fun parseJavascriptResult(encodedResult: String?): ExperianScanResult {
     if (encodedResult.isNullOrBlank() || encodedResult == "null") {

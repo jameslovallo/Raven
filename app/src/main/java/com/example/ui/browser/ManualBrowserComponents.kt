@@ -17,7 +17,9 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -71,48 +73,69 @@ internal fun BrowserControls(
   onReload: () -> Unit,
   onToggleWand: () -> Unit,
 ) {
-  Row(
-    modifier =
-      Modifier.fillMaxWidth()
-        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-        .padding(horizontal = 8.dp, vertical = 2.dp)
-        .testTag("browser_navigation_controls"),
-    verticalAlignment = Alignment.CenterVertically,
+  val controlColors =
+    IconButtonDefaults.iconButtonColors(
+      contentColor = MaterialTheme.colorScheme.onSurface,
+      disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+    )
+  Surface(
+    modifier = Modifier.fillMaxWidth().testTag("browser_navigation_controls"),
+    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    contentColor = MaterialTheme.colorScheme.onSurface,
   ) {
-    IconButton(onClick = onBack, enabled = canGoBack, modifier = Modifier.testTag("browser_back")) {
-      Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-    }
-    IconButton(
-      onClick = onForward,
-      enabled = canGoForward,
-      modifier = Modifier.testTag("browser_forward"),
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
+      verticalAlignment = Alignment.CenterVertically,
     ) {
-      Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "Forward")
-    }
-    IconButton(onClick = onReload, modifier = Modifier.testTag("browser_reload")) {
-      Icon(Icons.Rounded.Refresh, contentDescription = "Reload")
-    }
-    IconButton(
-      onClick = onToggleWand,
-      modifier =
-        Modifier.background(
-            color =
-              if (wandArmed) MaterialTheme.colorScheme.primaryContainer
-              else MaterialTheme.colorScheme.surface,
-            shape = CircleShape,
-          )
-          .testTag("browser_magic_wand"),
-    ) {
-      Icon(
-        imageVector = Icons.Rounded.AutoFixHigh,
-        contentDescription = if (wandArmed) "Stop picking balance" else "Pick balance",
-        tint =
-          if (wandArmed) MaterialTheme.colorScheme.onPrimaryContainer
-          else MaterialTheme.colorScheme.onSurfaceVariant,
-      )
-    }
-    IconButton(onClick = onClose, modifier = Modifier.testTag("browser_close")) {
-      Icon(Icons.Rounded.Close, contentDescription = "Close browser")
+      IconButton(
+        onClick = onBack,
+        enabled = canGoBack,
+        colors = controlColors,
+        modifier = Modifier.testTag("browser_back"),
+      ) {
+        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+      }
+      IconButton(
+        onClick = onForward,
+        enabled = canGoForward,
+        colors = controlColors,
+        modifier = Modifier.testTag("browser_forward"),
+      ) {
+        Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "Forward")
+      }
+      IconButton(
+        onClick = onReload,
+        colors = controlColors,
+        modifier = Modifier.testTag("browser_reload"),
+      ) {
+        Icon(Icons.Rounded.Refresh, contentDescription = "Reload")
+      }
+      IconButton(
+        onClick = onToggleWand,
+        modifier =
+          Modifier.background(
+              color =
+                if (wandArmed) MaterialTheme.colorScheme.primaryContainer
+                else MaterialTheme.colorScheme.surface,
+              shape = CircleShape,
+            )
+            .testTag("browser_magic_wand"),
+      ) {
+        Icon(
+          imageVector = Icons.Rounded.AutoFixHigh,
+          contentDescription = if (wandArmed) "Stop picking balance" else "Pick balance",
+          tint =
+            if (wandArmed) MaterialTheme.colorScheme.onPrimaryContainer
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+      IconButton(
+        onClick = onClose,
+        colors = controlColors,
+        modifier = Modifier.testTag("browser_close"),
+      ) {
+        Icon(Icons.Rounded.Close, contentDescription = "Close browser")
+      }
     }
   }
 }

@@ -2,13 +2,31 @@ package com.example.ui.browser
 
 /** Local, user-triggered extraction from Experian's visible credit-report account section. */
 internal object ExperianImportScripts {
+  val INSPECT_AUTH_STATE =
+    """
+    (function(){
+      var url = location.href;
+      var text = (document.body && (document.body.innerText || document.body.textContent) || '').trim();
+      var ready = text.length >= 20;
+      var hasPassword = !!document.querySelector('input[type="password"]');
+      var hasLoginTitle = /\b(sign\s+in\s+to\s+your\s+account|sign\s+in|log\s+in|enter\s+(?:phone|username|email)|forgot\s+username|forgot\s+password|sign\s+in\s+with\s+passkey|verification\s+code|two-factor|one-time\s+passcode)\b/i.test(text);
+      var hasAuthOut = /\b(sign\s+out|log\s+out)\b/i.test(text) || !!document.querySelector('#accountsCredit');
+      return JSON.stringify({
+        url: url,
+        ready: ready,
+        isAuthUi: hasPassword || (hasLoginTitle && !hasAuthOut),
+        hasAuthenticatedUi: hasAuthOut
+      });
+    })()
+    """.trimIndent()
+
   val SCAN_REPORT =
     """
     (function(){
       var url = location.href;
       var onReport = location.protocol === 'https:' &&
         location.hostname.toLowerCase() === 'usa.experian.com' &&
-        /^\/mfe\/credit\/report(?:\/|$)/i.test(location.pathname);
+        /^\/mfe\/credit\/report\/experian\/now\/?$/i.test(location.pathname);
       if (!onReport) return JSON.stringify({url:url, ok:false, message:'Open your Experian credit report before scanning.', accounts:[]});
 
       var section = document.querySelector('#accountsCredit');

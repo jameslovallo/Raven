@@ -1,11 +1,12 @@
 package com.example.ui.browser
 
+import android.os.Handler
+import android.os.Looper
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebView
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -30,9 +31,11 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -45,9 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -68,9 +69,13 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
+import org.json.JSONObject
+import org.json.JSONTokener
 
 private class ExperianWebViewRef {
   var instance: WebView? = null
+  var sawAuthFlow: Boolean = false
+  var autoNavigatedToReport: Boolean = false
 }
 
 private data class ExperianAccountEditor(
@@ -94,7 +99,8 @@ fun ExperianImportScreen(
 ) {
   val lifecycleOwner = LocalLifecycleOwner.current
   val webViewRef = remember { ExperianWebViewRef() }
-  var currentUrl by remember { mutableStateOf(EXPERIAN_REPORT_URL) }
+  val mainHandler = remember { Handler(Looper.getMainLooper()) }
+  var currentUrl by remember { mutableStateOf("") }
   var canGoBack by remember { mutableStateOf(false) }
   var canGoForward by remember { mutableStateOf(false) }
   var isLoading by remember { mutableStateOf(true) }
@@ -105,6 +111,56 @@ fun ExperianImportScreen(
   var editors by remember { mutableStateOf<List<ExperianAccountEditor>>(emptyList()) }
   var reminderDate by remember { mutableStateOf(LocalDate.now().plusDays(30)) }
   var reminderFrequency by remember { mutableStateOf(ReminderFrequency.MONTHLY) }
+
+  fun inspectAuthAndNavigate(view: WebView, attempt: Int = 0) {
+    if (webViewRef.instance !== view) return
+    val liveUrl = view.url.orEmpty()
+    if (liveUrl.isNotBlank()) currentUrl = liveUrl
+    if (ExperianImportParser.isExperianAuthUrl(liveUrl)) {
+      webViewRef.sawAuthFlow = true
+      webViewRef.autoNavigatedToReport = false
+      return
+    }
+    if (ExperianImportParser.isExperianReportUrl(liveUrl)) return
+    if (!ExperianImportParser.isExperianAppHost(liveUrl)) return
+
+    runCatching {
+      view.evaluateJavascript(ExperianImportScripts.INSPECT_AUTH_STATE) { encoded ->
+        if (webViewRef.instance !== view) return@evaluateJavascript
+        val decoded = runCatching { JSONTokener(encoded).nextValue() }.getOrNull()
+        val payload =
+          when (decoded) {
+            is String -> runCatching { JSONObject(decoded) }.getOrNull()
+            is JSONObject -> decoded
+            else -> null
+          } ?: return@evaluateJavascript
+        val inspectedUrl = payload.optString("url").ifBlank { view.url.orEmpty() }
+        if (inspectedUrl.isNotBlank()) currentUrl = inspectedUrl
+        val ready = payload.optBoolean("ready", false)
+        val isAuthUi = payload.optBoolean("isAuthUi", false)
+        val hasAuthenticatedUi = payload.optBoolean("hasAuthenticatedUi", false)
+
+        if (isAuthUi || ExperianImportParser.isExperianAuthUrl(inspectedUrl)) {
+          webViewRef.sawAuthFlow = true
+          webViewRef.autoNavigatedToReport = false
+        } else if (
+          ExperianImportParser.shouldNavigateToReportAfterAuth(
+            url = inspectedUrl,
+            sawAuthFlow = webViewRef.sawAuthFlow,
+            isAuthUi = isAuthUi,
+            hasAuthenticatedUi = hasAuthenticatedUi,
+            pageReady = ready,
+            alreadyNavigated = webViewRef.autoNavigatedToReport,
+          )
+        ) {
+          webViewRef.autoNavigatedToReport = true
+          view.loadUrl(EXPERIAN_REPORT_URL)
+        } else if (!ready && attempt < 3) {
+          mainHandler.postDelayed({ inspectAuthAndNavigate(view, attempt + 1) }, 700L)
+        }
+      }
+    }
+  }
 
   DisposableEffect(lifecycleOwner) {
     val observer =
@@ -121,7 +177,10 @@ fun ExperianImportScreen(
         }
       }
     lifecycleOwner.lifecycle.addObserver(observer)
-    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    onDispose {
+      mainHandler.removeCallbacksAndMessages(null)
+      lifecycleOwner.lifecycle.removeObserver(observer)
+    }
   }
 
   fun scanReport() {
@@ -184,30 +243,17 @@ fun ExperianImportScreen(
     if (webView?.canGoBack() == true) webView.goBack() else onClose()
   }
 
-  Column(
-    modifier =
-      Modifier.fillMaxSize()
-        .background(MaterialTheme.colorScheme.surface)
-        .windowInsetsPadding(WindowInsets.safeDrawing)
-        .padding(horizontal = 16.dp),
+  Surface(
+    modifier = Modifier.fillMaxSize(),
+    color = MaterialTheme.colorScheme.surface,
+    contentColor = MaterialTheme.colorScheme.onSurface,
   ) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-      Text(
-        text = "Import from Experian",
-        style = MaterialTheme.typography.titleLarge,
-        fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.weight(1f),
-      )
-    }
-    Text(
-      text = "Sign in to Experian and open your credit report. Raven scans only when you tap Scan; report data stays on this device.",
-      style = MaterialTheme.typography.bodySmall,
-      color = MaterialTheme.colorScheme.onSurfaceVariant,
-      modifier = Modifier.padding(vertical = 6.dp),
-    )
-    if (isLoading) {
-      LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-    }
+    Column(
+      modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
+    ) {
+      if (isLoading) {
+        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+      }
 
     key(webViewGeneration) {
       AndroidView(
@@ -230,8 +276,10 @@ fun ExperianImportScreen(
             createSecureWebChromeClient { progress ->
               isLoading = progress < 100
               if (progress >= 100) {
-                canGoBack = webViewRef.instance?.canGoBack() == true
-                canGoForward = webViewRef.instance?.canGoForward() == true
+                val activeView = webViewRef.instance
+                canGoBack = activeView?.canGoBack() == true
+                canGoForward = activeView?.canGoForward() == true
+                activeView?.url?.let { currentUrl = it }
               }
             }
           webView.webViewClient =
@@ -240,12 +288,17 @@ fun ExperianImportScreen(
                 currentUrl = url
                 isLoading = true
                 scanMessage = null
+                if (ExperianImportParser.isExperianAuthUrl(url)) {
+                  webViewRef.sawAuthFlow = true
+                  webViewRef.autoNavigatedToReport = false
+                }
               },
               onPageFinished = { view, url ->
                 currentUrl = url
                 isLoading = false
                 canGoBack = view.canGoBack()
                 canGoForward = view.canGoForward()
+                inspectAuthAndNavigate(view)
               },
               onPageError = { view ->
                 isLoading = false
@@ -255,9 +308,16 @@ fun ExperianImportScreen(
                 scanError = true
               },
               onRenderProcessGone = {
+                mainHandler.removeCallbacksAndMessages(null)
                 webViewRef.instance = null
                 isLoading = false
                 webViewGeneration++
+              },
+              onUrlChanged = { view, url ->
+                currentUrl = url
+                canGoBack = view.canGoBack()
+                canGoForward = view.canGoForward()
+                inspectAuthAndNavigate(view)
               },
             )
           webViewRef.instance = webView
@@ -266,6 +326,7 @@ fun ExperianImportScreen(
           container
         },
         onRelease = { container ->
+          mainHandler.removeCallbacksAndMessages(null)
           val webView = webViewRef.instance ?: (container.getChildAt(0) as? WebView)
           webViewRef.instance = null
           webView?.let { view ->
@@ -286,18 +347,21 @@ fun ExperianImportScreen(
           text = message,
           style = MaterialTheme.typography.bodySmall,
           color = if (scanError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-          modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
         )
       }
       Button(
         onClick = ::scanReport,
         enabled = canScan,
-        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp).testTag("experian_scan"),
+        modifier =
+          Modifier.fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .testTag("experian_scan"),
       ) {
         Text(if (isScanning) "Scanning…" else "Scan Experian report")
       }
     } else {
-      Column(modifier = Modifier.weight(1f)) {
+      Column(modifier = Modifier.weight(1f).padding(horizontal = 16.dp)) {
         Column(
           modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
           verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -362,14 +426,23 @@ fun ExperianImportScreen(
         }
       }
     }
+    val browserControlColors =
+      IconButtonDefaults.iconButtonColors(
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+      )
     Row(
-      modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+      modifier =
+        Modifier.fillMaxWidth()
+          .padding(horizontal = 16.dp, vertical = 2.dp)
+          .testTag("experian_browser_controls"),
       horizontalArrangement = Arrangement.SpaceEvenly,
       verticalAlignment = Alignment.CenterVertically,
     ) {
       IconButton(
         onClick = { webViewRef.instance?.goBack() },
         enabled = canGoBack,
+        colors = browserControlColors,
         modifier = Modifier.testTag("experian_browser_back"),
       ) {
         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
@@ -377,19 +450,26 @@ fun ExperianImportScreen(
       IconButton(
         onClick = { webViewRef.instance?.goForward() },
         enabled = canGoForward,
+        colors = browserControlColors,
         modifier = Modifier.testTag("experian_browser_forward"),
       ) {
         Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "Forward")
       }
       IconButton(
         onClick = { webViewRef.instance?.reload() },
+        colors = browserControlColors,
         modifier = Modifier.testTag("experian_browser_reload"),
       ) {
         Icon(Icons.Rounded.Refresh, contentDescription = "Reload")
       }
-      IconButton(onClick = onClose, modifier = Modifier.testTag("experian_import_close")) {
+      IconButton(
+        onClick = onClose,
+        colors = browserControlColors,
+        modifier = Modifier.testTag("experian_import_close"),
+      ) {
         Icon(Icons.Rounded.Close, contentDescription = "Close import")
       }
+    }
     }
   }
 }

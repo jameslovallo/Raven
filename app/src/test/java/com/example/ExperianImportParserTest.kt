@@ -21,30 +21,105 @@ import org.robolectric.annotation.Config
 class ExperianImportParserTest {
 
   @Test
-  fun `only HTTPS Experian credit report paths are accepted`() {
+  fun `only exact HTTPS Experian credit report path is accepted`() {
     assertTrue(ExperianImportParser.isExperianReportUrl(EXPERIAN_REPORT_URL))
     assertTrue(
       ExperianImportParser.isExperianReportUrl(
-        "https://usa.experian.com/mfe/credit/report/experian/now"
+        "https://usa.experian.com/mfe/credit/report/experian/now/"
       )
     )
     assertTrue(
+      ExperianImportParser.isExperianReportUrl(
+        "https://usa.experian.com/mfe/credit/report/experian/now?view=accounts"
+      )
+    )
+    assertFalse(ExperianImportParser.isExperianReportUrl("https://usa.experian.com/mfe/credit/report"))
+    assertFalse(
       ExperianImportParser.isExperianReportUrl(
         "https://usa.experian.com/mfe/credit/report/experian/123?view=accounts"
       )
     )
-    assertFalse(ExperianImportParser.isExperianReportUrl("http://usa.experian.com/mfe/credit/report/"))
-    assertFalse(ExperianImportParser.isExperianReportUrl("https://usa.experian.com.evil.test/mfe/credit/report/"))
-    assertFalse(ExperianImportParser.isExperianReportUrl("https://login.usa.experian.com/mfe/credit/report/"))
+    assertFalse(ExperianImportParser.isExperianReportUrl("http://usa.experian.com/mfe/credit/report/experian/now"))
+    assertFalse(ExperianImportParser.isExperianReportUrl("https://usa.experian.com.evil.test/mfe/credit/report/experian/now"))
+    assertFalse(ExperianImportParser.isExperianReportUrl("https://login.usa.experian.com/mfe/credit/report/experian/now"))
     assertFalse(ExperianImportParser.isExperianReportUrl("https://usa.experian.com/profile"))
-    assertFalse(ExperianImportParser.isExperianReportUrl("https://usa.experian.com:444/mfe/credit/report/"))
+    assertFalse(ExperianImportParser.isExperianReportUrl("https://usa.experian.com:444/mfe/credit/report/experian/now"))
+  }
+
+  @Test
+  fun `detects Experian auth pages and post-authentication redirect candidates`() {
+    assertTrue(ExperianImportParser.isExperianAuthUrl("https://usa.experian.com/login"))
+    assertTrue(ExperianImportParser.isExperianAuthUrl("https://usa.experian.com/mfe/signin"))
+    assertTrue(ExperianImportParser.isExperianAuthUrl("https://accounts.google.com/o/oauth2/v2/auth"))
+    assertFalse(ExperianImportParser.isExperianAuthUrl("https://usa.experian.com/mfe/member/home"))
+
+    assertTrue(
+      ExperianImportParser.shouldNavigateToReportAfterAuth(
+        url = "https://usa.experian.com/mfe/member/home",
+        sawAuthFlow = true,
+        isAuthUi = false,
+        hasAuthenticatedUi = false,
+        pageReady = true,
+        alreadyNavigated = false,
+      )
+    )
+    assertTrue(
+      ExperianImportParser.shouldNavigateToReportAfterAuth(
+        url = "https://usa.experian.com/dashboard",
+        sawAuthFlow = false,
+        isAuthUi = false,
+        hasAuthenticatedUi = true,
+        pageReady = true,
+        alreadyNavigated = false,
+      )
+    )
+    assertFalse(
+      ExperianImportParser.shouldNavigateToReportAfterAuth(
+        url = EXPERIAN_REPORT_URL,
+        sawAuthFlow = true,
+        isAuthUi = false,
+        hasAuthenticatedUi = true,
+        pageReady = true,
+        alreadyNavigated = false,
+      )
+    )
+    assertFalse(
+      ExperianImportParser.shouldNavigateToReportAfterAuth(
+        url = "https://usa.experian.com/mfe/member/home",
+        sawAuthFlow = true,
+        isAuthUi = true,
+        hasAuthenticatedUi = false,
+        pageReady = true,
+        alreadyNavigated = false,
+      )
+    )
+    assertFalse(
+      ExperianImportParser.shouldNavigateToReportAfterAuth(
+        url = "https://usa.experian.com/mfe/member/home",
+        sawAuthFlow = true,
+        isAuthUi = false,
+        hasAuthenticatedUi = true,
+        pageReady = false,
+        alreadyNavigated = false,
+      )
+    )
+    assertFalse(
+      ExperianImportParser.shouldNavigateToReportAfterAuth(
+        url = "https://usa.experian.com/mfe/member/home",
+        sawAuthFlow = true,
+        isAuthUi = false,
+        hasAuthenticatedUi = true,
+        pageReady = true,
+        alreadyNavigated = true,
+      )
+    )
   }
 
   @Test
   fun `parses account suggestions and keeps reported date separate`() {
     val payload =
       JSONObject()
-        .put("url", "${EXPERIAN_REPORT_URL}experian/123")
+        .put("url", EXPERIAN_REPORT_URL)
         .put("ok", true)
         .put(
           "accounts",

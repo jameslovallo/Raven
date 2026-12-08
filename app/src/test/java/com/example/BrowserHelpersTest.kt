@@ -8,10 +8,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -21,6 +23,7 @@ import com.example.data.model.AccountItem
 import com.example.data.model.ReminderFrequency
 import com.example.data.model.SyncProvider
 import com.example.data.model.institutionIconUrl
+import com.example.ui.browser.ExperianImportScreen
 import com.example.ui.browser.ManualBrowserScreen
 import com.example.ui.browser.SecureWebViewClient
 import com.example.ui.browser.createSecureWebView
@@ -244,6 +247,40 @@ class BrowserHelpersTest {
     composeTestRule.onNodeWithTag("browser_magic_wand").assertIsDisplayed()
 
     composeTestRule.onNodeWithTag("browser_close").performClick()
+    composeTestRule.waitForIdle()
+    assertTrue(closed)
+  }
+
+  @Test
+  fun `experian import screen displays themed browser controls in dark mode and closes cleanly`() {
+    var closed = false
+
+    composeTestRule.setContent {
+      RavenTheme(darkTheme = true, dynamicColor = false) {
+        ExperianImportScreen(
+          existingAccounts = emptyList(),
+          onClose = { closed = true },
+          onImport = { _, _, _ -> },
+        )
+      }
+    }
+
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("Import from Experian").assertDoesNotExist()
+    composeTestRule
+      .onNodeWithText("Sign in to Experian and open your credit report.", substring = true)
+      .assertDoesNotExist()
+    composeTestRule.onNodeWithTag("experian_scan").assertIsNotEnabled()
+    val webViewBounds = composeTestRule.onNodeWithTag("experian_import_webview").getBoundsInRoot()
+    val controlsBounds = composeTestRule.onNodeWithTag("experian_browser_controls").getBoundsInRoot()
+    assertTrue(webViewBounds.left.value == 0f)
+    assertTrue(webViewBounds.right.value > controlsBounds.right.value)
+    composeTestRule.onNodeWithTag("experian_browser_controls").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("experian_browser_back").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("experian_browser_forward").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("experian_browser_reload").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("experian_import_close").assertIsDisplayed().performClick()
     composeTestRule.waitForIdle()
     assertTrue(closed)
   }

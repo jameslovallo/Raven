@@ -141,7 +141,7 @@ private fun SummaryTypeCard(
         text = formatCurrencyCents(sumCents, wholeDollars = true),
         style = MaterialTheme.typography.titleLarge,
         fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = MaterialTheme.colorScheme.onSurface,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.testTag("account_type_sum_${section.name}"),

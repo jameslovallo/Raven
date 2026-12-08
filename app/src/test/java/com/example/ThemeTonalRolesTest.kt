@@ -3,7 +3,6 @@ package com.example
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.createComposeRule
 import com.example.ui.theme.RavenSurfaceContainerDark
-import com.example.ui.theme.RavenSurfaceContainerHighDark
 import com.example.ui.theme.RavenSurfaceContainerHighLight
 import com.example.ui.theme.RavenSurfaceContainerHighestDark
 import com.example.ui.theme.RavenSurfaceContainerLight
@@ -44,7 +43,7 @@ class ThemeTonalRolesTest {
 
     composeTestRule.waitForIdle()
     assertEquals(RavenSurfaceContainerDark, topBackdrop)
-    assertEquals(RavenSurfaceContainerHighDark, topBackdropCard)
+    assertEquals(RavenSurfaceContainerHighestDark, topBackdropCard)
     assertEquals(RavenSurfaceContainerLowestDark, lowerSheet)
     assertEquals(RavenSurfaceContainerLowDark, lowerSheetCard)
     assertEquals(RavenSurfaceContainerHighestDark, elevatedControl)
