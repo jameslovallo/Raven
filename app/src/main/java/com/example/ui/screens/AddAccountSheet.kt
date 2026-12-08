@@ -32,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -62,6 +63,7 @@ fun AddAccountSheet(
   onConnectSimpleFin: (String) -> Unit,
   onCreateManualAccount: (
     title: String,
+    accountLabel: String,
     category: AccountCategory,
     imageUri: Uri?,
     websiteUrl: String,
@@ -73,6 +75,7 @@ fun AddAccountSheet(
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   var page by remember { mutableStateOf(ConnectPage.CHOOSER) }
+  var manualSetupStep by remember { mutableIntStateOf(0) }
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
@@ -91,14 +94,26 @@ fun AddAccountSheet(
       Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         if (page != ConnectPage.CHOOSER) {
           IconButton(
-            onClick = { page = ConnectPage.CHOOSER },
+            onClick = {
+              if (page == ConnectPage.MANUAL_FORM && manualSetupStep > 0) {
+                manualSetupStep = 0
+              } else {
+                page = ConnectPage.CHOOSER
+                manualSetupStep = 0
+              }
+            },
             modifier = Modifier.testTag("connect_back"),
           ) {
             Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
           }
         }
         Text(
-          text = page.title,
+          text =
+            if (page == ConnectPage.MANUAL_FORM) {
+              if (manualSetupStep == 0) "Institution details" else "Account details"
+            } else {
+              page.title
+            },
           style = MaterialTheme.typography.headlineSmall,
           modifier = Modifier.weight(1f),
         )
@@ -142,7 +157,10 @@ fun AddAccountSheet(
               title = "Manual",
               subtitle = "Add an account, image, website, and sync reminder",
               tag = "connect_choice_manual",
-            ) { page = ConnectPage.MANUAL_FORM }
+            ) {
+              manualSetupStep = 0
+              page = ConnectPage.MANUAL_FORM
+            }
           }
         }
         ConnectPage.SIMPLEFIN -> {
@@ -155,17 +173,20 @@ fun AddAccountSheet(
           )
         }
         ConnectPage.MANUAL_FORM -> {
-          ManualAccountForm(
-            isEditMode = false,
-            onSubmit = { title, category, imageUri, _, websiteUrl, reminderDate, reminderFreq, _ ->
+          CustomAccountSetupFlow(
+            step = manualSetupStep,
+            onStepChange = { manualSetupStep = it },
+            onContinue = { title, accountLabel, category, imageUri, websiteUrl, reminderDate, reminderFreq ->
               onCreateManualAccount(
                 title,
+                accountLabel,
                 category,
                 imageUri,
-                websiteUrl.orEmpty(),
+                websiteUrl,
                 reminderDate,
                 reminderFreq,
               )
+              onDismiss()
             },
             onRequestNotificationPermission = onRequestNotificationPermission,
           )

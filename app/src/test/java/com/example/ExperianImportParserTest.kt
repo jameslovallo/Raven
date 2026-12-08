@@ -25,6 +25,11 @@ class ExperianImportParserTest {
     assertTrue(ExperianImportParser.isExperianReportUrl(EXPERIAN_REPORT_URL))
     assertTrue(
       ExperianImportParser.isExperianReportUrl(
+        "https://usa.experian.com/mfe/credit/report/experian/now"
+      )
+    )
+    assertTrue(
+      ExperianImportParser.isExperianReportUrl(
         "https://usa.experian.com/mfe/credit/report/experian/123?view=accounts"
       )
     )

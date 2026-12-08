@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.core.AccountEditLogic
 import com.example.core.OrganizationLogic
 import com.example.core.PendingDriveAction
+import com.example.core.SettingsOrganization
 import com.example.core.SyncCoordinator
 import com.example.core.SyncWorkflowOutcome
 import com.example.data.model.AccountCategory
@@ -261,6 +262,7 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
 
   fun addManualAccount(
     title: String,
+    accountLabel: String,
     category: AccountCategory,
     imageUri: Uri? = null,
     websiteUrl: String? = null,
@@ -268,12 +270,17 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
     reminderFrequency: ReminderFrequency? = null,
   ) {
     viewModelScope.launch {
-      val savedAssetName =
-        imageUri?.let { uri -> repository.savePickedAsset(uri).getOrNull() }
+      val assetSaveResult = imageUri?.let { uri -> repository.savePickedAsset(uri) }
+      val savedAssetName = assetSaveResult?.getOrNull()
+      if (imageUri != null && savedAssetName == null) {
+        statusFlow.value = assetSaveResult?.exceptionOrNull()?.message ?: "Unable to save institution image"
+        return@launch
+      }
       val newAccount =
         AccountEditLogic.createManualAccount(
           title = title,
           category = category,
+          accountLabel = accountLabel,
           logoAssetName = savedAssetName,
           websiteUrl = websiteUrl,
           reminderDate = reminderDate,
@@ -403,6 +410,44 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
       connectionsFlow.value = result.updatedConnections
       repository.savePayload(result.updatedAccounts, result.updatedConnections)
       statusFlow.value = "Renamed to $trimmed"
+    }
+  }
+
+  fun updateInstitutionConfiguration(
+    organization: SettingsOrganization,
+    institutionName: String,
+    newImageUri: Uri?,
+    clearUploadedImage: Boolean,
+    websiteUrl: String?,
+    updateWebsite: Boolean,
+  ) {
+    val trimmedName = institutionName.trim()
+    if (trimmedName.isEmpty()) return
+    viewModelScope.launch {
+      accountWriteMutex.withLock {
+        val assetSaveResult = newImageUri?.let { uri -> repository.savePickedAsset(uri) }
+        val uploadedAsset = assetSaveResult?.getOrNull()
+        if (newImageUri != null && uploadedAsset == null) {
+          statusFlow.value = assetSaveResult?.exceptionOrNull()?.message ?: "Unable to save institution image"
+          return@withLock
+        }
+        val updateLogo = uploadedAsset != null || clearUploadedImage
+        val result =
+          OrganizationLogic.updateInstitutionConfiguration(
+            accounts = accountsFlow.value,
+            connections = connectionsFlow.value,
+            organization = organization,
+            newInstitutionName = trimmedName,
+            newLogoAssetName = uploadedAsset,
+            updateLogo = updateLogo,
+            updateWebsite = updateWebsite,
+            websiteUrl = websiteUrl,
+          )
+        accountsFlow.value = result.updatedAccounts
+        connectionsFlow.value = result.updatedConnections
+        repository.savePayload(result.updatedAccounts, result.updatedConnections)
+        statusFlow.value = "Updated $trimmedName"
+      }
     }
   }
 

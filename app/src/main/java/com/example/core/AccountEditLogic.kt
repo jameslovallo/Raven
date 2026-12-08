@@ -6,6 +6,7 @@ import com.example.data.model.AccountCategory
 import com.example.data.model.AccountItem
 import com.example.data.model.InstitutionCatalog
 import com.example.data.model.SyncProvider
+import com.example.data.model.customInstitutionId
 import com.example.data.model.institutionIconUrl
 import com.example.ui.browser.ManualCapture
 import com.example.ui.browser.ManualCaptureTarget
@@ -26,6 +27,7 @@ object AccountEditLogic {
   fun createManualAccount(
     title: String,
     category: AccountCategory,
+    accountLabel: String = "",
     logoAssetName: String? = null,
     websiteUrl: String? = null,
     reminderDate: java.time.LocalDate? = null,
@@ -40,9 +42,12 @@ object AccountEditLogic {
     val effectiveFreq = if (reminderDate != null) reminderFrequency ?: com.example.data.model.ReminderFrequency.MONTHLY else null
     return AccountItem(
       id = id,
-      institutionId = brand?.id ?: "custom",
+      institutionId = brand?.id ?: customInstitutionId(cleanTitle),
       institutionName = brand?.name ?: cleanTitle,
-      accountLabel = cleanTitle.takeIf { brand != null && !brand.name.equals(cleanTitle, true) }.orEmpty(),
+      accountLabel =
+        accountLabel.trim().ifBlank {
+          cleanTitle.takeIf { brand != null && !brand.name.equals(cleanTitle, true) }.orEmpty()
+        },
       category = category,
       balanceCents = 0L,
       updatedAtEpochMs = nowEpochMs,
@@ -129,7 +134,7 @@ object AccountEditLogic {
         accounts +
           AccountItem(
             id = UUID.randomUUID().toString(),
-            institutionId = brand?.id ?: "custom",
+            institutionId = brand?.id ?: customInstitutionId(target.institutionName),
             institutionName = brand?.name ?: target.institutionName.ifBlank { "Institution" },
             accountLabel = target.accountLabel,
             category = target.category,

@@ -24,6 +24,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -51,6 +52,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.core.AccountEditLogic
+import com.example.data.manual.ExperianImportParser
 import com.example.data.manual.PaymentReminderSchedule
 import com.example.data.model.AccountCategory
 import com.example.data.model.AccountItem
@@ -58,9 +60,7 @@ import com.example.data.model.ReminderFrequency
 import com.example.data.model.SyncProvider
 import com.example.data.model.formatCurrencyCents
 import com.example.reminders.PaymentReminders
-import com.example.ui.browser.normalizeTypedUrl
 import com.example.ui.components.CategoryDropdownField
-import com.example.ui.components.ImageUploadRow
 import com.example.ui.components.InstitutionLogo
 import com.example.ui.components.ReminderScheduleRow
 import java.time.LocalDate
@@ -79,7 +79,7 @@ fun EditAccountSheet(
     category: AccountCategory,
     balanceCents: Long,
   ) -> Unit,
-  onHide: (String) -> Unit,
+  onSetAccountHidden: (String, Boolean) -> Unit,
   onSaveManualSettings: (
     accountId: String,
     websiteUrl: String?,
@@ -93,29 +93,16 @@ fun EditAccountSheet(
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   val isManual = account.provider == SyncProvider.MANUAL
+  val isExperian = isManual && ExperianImportParser.isExperianReportUrl(account.manualSourceUrl)
   val context = LocalContext.current
 
   val initialSchedule =
     remember(account.id) { PaymentReminderSchedule.resolveSchedule(account) }
-  var websiteInput by remember(account.id) { mutableStateOf(account.manualSourceUrl.orEmpty()) }
   var reminderDate by remember(account.id) { mutableStateOf(initialSchedule?.anchorDate) }
   var reminderFrequency by remember(account.id) {
     mutableStateOf(initialSchedule?.frequency ?: ReminderFrequency.MONTHLY)
   }
-  var pickedImageUri by remember(account.id) { mutableStateOf<Uri?>(null) }
-  var clearUploadedImage by remember(account.id) { mutableStateOf(false) }
   var resetLocation by remember(account.id) { mutableStateOf(false) }
-
-  val filePickerLauncher =
-    rememberLauncherForActivityResult(
-      contract = ActivityResultContracts.OpenDocument(),
-      onResult = { uri ->
-        if (uri != null) {
-          pickedImageUri = uri
-          clearUploadedImage = false
-        }
-      },
-    )
 
   val notificationPermission =
     rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -148,9 +135,8 @@ fun EditAccountSheet(
           institutionName = account.institutionName,
           size = 46.dp,
           logoBase64 = account.logoBase64,
-          logoUrl = if (clearUploadedImage) null else account.logoUrl,
-          logoAssetName = if (clearUploadedImage) null else account.logoAssetName,
-          overrideImageModel = pickedImageUri,
+          logoUrl = account.logoUrl,
+          logoAssetName = account.logoAssetName,
           linkedPackageName = linkedPackageName,
         )
         Spacer(modifier = Modifier.width(14.dp))
@@ -167,7 +153,7 @@ fun EditAccountSheet(
             when (account.provider) {
               SyncProvider.PLAID -> "Plaid"
               SyncProvider.SIMPLEFIN -> "SimpleFIN"
-              SyncProvider.MANUAL -> "Custom"
+              SyncProvider.MANUAL -> if (isExperian) "Experian" else "Custom"
             }
           Text(
             text = "${account.institutionName} · $providerLabel",
@@ -179,12 +165,13 @@ fun EditAccountSheet(
           )
         }
         IconButton(
-          onClick = { onHide(account.id) },
+          onClick = { onSetAccountHidden(account.id, !account.isHidden) },
           modifier = Modifier.testTag("hide_account_button"),
         ) {
           Icon(
-            imageVector = Icons.Rounded.VisibilityOff,
-            contentDescription = "Hide account from overview",
+            imageVector = if (account.isHidden) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+            contentDescription =
+              if (account.isHidden) "Show account in overview" else "Hide account from overview",
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
           )
         }
@@ -253,49 +240,32 @@ fun EditAccountSheet(
         onSelected = { category = it },
         modifier = Modifier.fillMaxWidth().testTag("edit_category_selector"),
       )
+
+      Text(
+        text = "Reminder",
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.primary,
+      )
+      ReminderScheduleRow(
+        selectedDate = reminderDate,
+        selectedFrequency = reminderFrequency,
+        onDateChange = { reminderDate = it },
+        onFrequencyChange = { frequency ->
+          reminderFrequency = frequency
+          if (reminderDate == null) reminderDate = LocalDate.now()
+        },
+      )
       Spacer(modifier = Modifier.height(18.dp))
 
       if (isManual) {
         Text(
-          text = "Website & reminder",
+          text = "Balance capture",
           style = MaterialTheme.typography.titleMedium,
           fontWeight = FontWeight.SemiBold,
           color = MaterialTheme.colorScheme.primary,
         )
         Spacer(modifier = Modifier.height(8.dp))
-        ImageUploadRow(
-          hasImage =
-            pickedImageUri != null || (!clearUploadedImage && !account.logoAssetName.isNullOrBlank()),
-          onUploadClick = {
-            filePickerLauncher.launch(arrayOf("image/*"))
-          },
-          onClearClick = {
-            pickedImageUri = null
-            clearUploadedImage = true
-          },
-        )
-        Spacer(modifier = Modifier.height(10.dp))
-        OutlinedTextField(
-          value = websiteInput,
-          onValueChange = { websiteInput = it },
-          label = { Text("Website") },
-          placeholder = { Text("https://mybank.com") },
-          singleLine = true,
-          shape = RoundedCornerShape(16.dp),
-          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-          modifier = Modifier.fillMaxWidth().testTag("manual_website_input"),
-        )
-        Spacer(modifier = Modifier.height(10.dp))
-        ReminderScheduleRow(
-          selectedDate = reminderDate,
-          selectedFrequency = reminderFrequency,
-          onDateChange = { reminderDate = it },
-          onFrequencyChange = { freq ->
-            reminderFrequency = freq
-            if (reminderDate == null) reminderDate = LocalDate.now()
-          },
-        )
-        Spacer(modifier = Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
           Text(
             text =
@@ -311,14 +281,16 @@ fun EditAccountSheet(
             }
           }
         }
-        OutlinedButton(
-          onClick = { onOpenWebsite(account.id) },
-          shape = RoundedCornerShape(18.dp),
-          modifier = Modifier.fillMaxWidth().testTag("manual_open_website"),
-        ) {
-          Icon(Icons.Rounded.Language, contentDescription = null, modifier = Modifier.size(18.dp))
-          Spacer(modifier = Modifier.width(8.dp))
-          Text("Open website")
+        if (account.manualSourceUrl != null) {
+          OutlinedButton(
+            onClick = { onOpenWebsite(account.id) },
+            shape = RoundedCornerShape(18.dp),
+            modifier = Modifier.fillMaxWidth().testTag("manual_open_website"),
+          ) {
+            Icon(Icons.Rounded.Language, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(if (isExperian) "Open Experian report" else "Open website")
+          }
         }
         Spacer(modifier = Modifier.height(18.dp))
       }
@@ -329,26 +301,22 @@ fun EditAccountSheet(
       Button(
         onClick = {
           if (manualParsedCents != null) {
-            if (isManual) {
-              if (
-                reminderDate != null &&
-                  Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                  !PaymentReminders.canPostNotifications(context)
-              ) {
-                notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-              }
-              val normalizedWebsite =
-                normalizeTypedUrl(websiteInput) ?: websiteInput.trim().takeIf { it.isNotEmpty() }
-              onSaveManualSettings(
-                account.id,
-                normalizedWebsite,
-                reminderDate,
-                if (reminderDate != null) reminderFrequency else null,
-                resetLocation,
-                pickedImageUri,
-                clearUploadedImage,
-              )
+            if (
+              reminderDate != null &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                !PaymentReminders.canPostNotifications(context)
+            ) {
+              notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
+            onSaveManualSettings(
+              account.id,
+              account.manualSourceUrl,
+              reminderDate,
+              if (reminderDate != null) reminderFrequency else null,
+              resetLocation,
+              null,
+              false,
+            )
             onUpdate(account.id, account.institutionName, labelInput, category, manualParsedCents)
           }
         },

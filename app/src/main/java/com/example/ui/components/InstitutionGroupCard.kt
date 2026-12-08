@@ -55,6 +55,7 @@ fun CategoryGroupSection(
   onHandleInstitutionClick: (List<String>, String, String?, (List<AppInfo>) -> Unit) -> Unit,
   onOpenManualBrowser: (String?) -> Unit,
   onOpenAppPicker: (List<String>, String, List<AppInfo>) -> Unit,
+  onEditInstitution: (AccountItem) -> Unit = {},
 ) {
   AnimatedVisibility(
     visible = true,
@@ -95,6 +96,7 @@ fun CategoryGroupSection(
             onHandleInstitutionClick = onHandleInstitutionClick,
             onOpenManualBrowser = onOpenManualBrowser,
             onOpenAppPicker = onOpenAppPicker,
+            onEditInstitution = onEditInstitution,
           )
         }
       }
@@ -110,6 +112,7 @@ fun InstitutionAccountsCard(
   onHandleInstitutionClick: (List<String>, String, String?, (List<AppInfo>) -> Unit) -> Unit,
   onOpenManualBrowser: (String?) -> Unit,
   onOpenAppPicker: (List<String>, String, List<AppInfo>) -> Unit,
+  onEditInstitution: (AccountItem) -> Unit = {},
 ) {
   val institution = accounts.first()
   val isManualGroup = accounts.all { it.provider == SyncProvider.MANUAL }
@@ -123,41 +126,48 @@ fun InstitutionAccountsCard(
         modifier =
           Modifier.fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clickable {
-              if (isManualGroup) {
-                onOpenManualBrowser(accounts.first().id)
-                return@clickable
-              }
-              val brand =
-                InstitutionCatalog.findById(institution.institutionId)
-                  ?: InstitutionCatalog.matchByInstitutionName(institution.institutionName)
-              val accountIds = accounts.map { it.id }
-              onHandleInstitutionClick(
-                accountIds,
-                institution.institutionName,
-                brand?.domain,
-              ) { apps ->
-                onOpenAppPicker(accountIds, institution.institutionName, apps)
-              }
-            }
             .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 10.dp)
             .testTag("institution_header_${institution.id}"),
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        InstitutionLogo(
-          institutionId = institution.institutionId,
-          institutionName = institution.institutionName,
-          linkedPackageName =
-            if (isManualGroup) {
-              null
-            } else {
-              accounts.firstNotNullOfOrNull { linkedApps[it.id]?.takeIf { pkg -> pkg.isNotBlank() } }
-            },
-          size = 30.dp,
-          logoBase64 = institution.logoBase64,
-          logoUrl = institution.logoUrl,
-          logoAssetName = accounts.firstNotNullOfOrNull { it.logoAssetName },
-        )
+        Box(
+          modifier =
+            Modifier.size(36.dp)
+              .clickable {
+                if (isManualGroup) {
+                  onOpenManualBrowser(institution.id)
+                } else {
+                  val brand =
+                    InstitutionCatalog.findById(institution.institutionId)
+                      ?: InstitutionCatalog.matchByInstitutionName(institution.institutionName)
+                  val accountIds = accounts.map { it.id }
+                  onHandleInstitutionClick(
+                    accountIds,
+                    institution.institutionName,
+                    brand?.domain,
+                  ) { apps ->
+                    onOpenAppPicker(accountIds, institution.institutionName, apps)
+                  }
+                }
+              }
+              .testTag("institution_logo_button_${institution.id}"),
+          contentAlignment = Alignment.Center,
+        ) {
+          InstitutionLogo(
+            institutionId = institution.institutionId,
+            institutionName = institution.institutionName,
+            linkedPackageName =
+              if (isManualGroup) {
+                null
+              } else {
+                accounts.firstNotNullOfOrNull { linkedApps[it.id]?.takeIf { pkg -> pkg.isNotBlank() } }
+              },
+            size = 30.dp,
+            logoBase64 = institution.logoBase64,
+            logoUrl = institution.logoUrl,
+            logoAssetName = accounts.firstNotNullOfOrNull { it.logoAssetName },
+          )
+        }
         Spacer(modifier = Modifier.width(10.dp))
         Text(
           text = institution.institutionName,
@@ -166,7 +176,10 @@ fun InstitutionAccountsCard(
           color = MaterialTheme.colorScheme.onSurface,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
-          modifier = Modifier.weight(1f),
+          modifier =
+            Modifier.weight(1f)
+              .clickable { onEditInstitution(institution) }
+              .testTag("institution_name_button_${institution.id}"),
         )
       }
 

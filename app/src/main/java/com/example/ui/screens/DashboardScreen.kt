@@ -68,6 +68,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import android.net.Uri
 import com.example.reminders.PaymentReminders
+import com.example.core.OrganizationLogic
+import com.example.core.SettingsOrganization
 import com.example.data.model.AccountCategory
 import com.example.data.model.AccountItem
 import com.example.data.model.CategoryGroup
@@ -80,6 +82,7 @@ import com.example.ui.RavenUiState
 import com.example.ui.browser.ExperianImportScreen
 import com.example.ui.components.AccountTypeSummaryGrid
 import com.example.ui.components.AppInfo
+import com.example.ui.components.appLabelFor
 import com.example.ui.components.CapsulePagerBottomNav
 import com.example.ui.components.CategoryEmptyCard
 import com.example.ui.components.CategoryGroupSection
@@ -87,6 +90,7 @@ import com.example.ui.components.PagerSections
 import com.example.ui.components.RavenEmblem
 import com.example.ui.components.ScallopedSyncIndicator
 import com.example.ui.theme.RavenTonalRoles
+import com.example.ui.screens.EditInstitutionSheet
 import java.time.LocalDate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -101,6 +105,7 @@ fun DashboardScreen(
   onRefreshLiveBalances: () -> Unit,
   onAddManualAccount: (
     title: String,
+    accountLabel: String,
     category: AccountCategory,
     imageUri: Uri?,
     websiteUrl: String,
@@ -115,13 +120,15 @@ fun DashboardScreen(
     balanceCents: Long,
   ) -> Unit,
   onSetAccountHidden: (accountId: String, hidden: Boolean) -> Unit,
-  onRenameOrganization: (
-    connectionId: String?,
-    institutionId: String,
-    oldInstitutionName: String,
-    newInstitutionName: String,
-  ) -> Unit,
   onRemoveOrganization: (connectionId: String?, institutionId: String, institutionName: String) -> Unit,
+  onUpdateInstitutionConfiguration: (
+    organization: SettingsOrganization,
+    institutionName: String,
+    newImageUri: Uri?,
+    clearUploadedImage: Boolean,
+    websiteUrl: String?,
+    updateWebsite: Boolean,
+  ) -> Unit,
   onSetupSync: (String) -> Unit,
   onPickLocalFolder: () -> Unit,
   onUnlinkLocalFolder: () -> Unit,
@@ -142,18 +149,6 @@ fun DashboardScreen(
     newImageUri: Uri?,
     clearUploadedImage: Boolean,
   ) -> Unit,
-  onCustomizeManualAccount: (
-    accountId: String,
-    orgAccountIds: List<String>,
-    title: String,
-    category: AccountCategory,
-    newImageUri: Uri?,
-    clearUploadedImage: Boolean,
-    websiteUrl: String?,
-    reminderDate: LocalDate?,
-    reminderFrequency: ReminderFrequency?,
-    openWebsiteAfter: Boolean,
-  ) -> Unit = { _, _, _, _, _, _, _, _, _, _ -> },
   onImportExperianAccounts: (
     accounts: List<ExperianAccountDraft>,
     reminderDate: LocalDate?,
@@ -181,6 +176,7 @@ fun DashboardScreen(
   var showExperianImport by remember { mutableStateOf(false) }
   var showSettingsSheet by remember { mutableStateOf(false) }
   var editingAccount by remember { mutableStateOf<AccountItem?>(null) }
+  var editingInstitution by remember { mutableStateOf<SettingsOrganization?>(null) }
   var pendingAppPicker by remember { mutableStateOf<Pair<List<String>, String>?>(null) }
   var appPickerFromSettings by remember { mutableStateOf(false) }
   var availableAppsForPicker by remember { mutableStateOf<List<AppInfo>>(emptyList()) }
@@ -337,6 +333,11 @@ fun DashboardScreen(
                     availableAppsForPicker = apps
                     pendingAppPicker = accountIds to title
                   },
+                  onEditInstitution = { account ->
+                    editingInstitution =
+                      OrganizationLogic.buildSettingsOrganizations(uiState.accounts, uiState.connections)
+                        .firstOrNull { account.id in it.accountIds }
+                  },
                 )
               }
             }
@@ -373,8 +374,8 @@ fun DashboardScreen(
       onDismiss = { showAddSheet = false },
       onLaunchPlaidLink = onLaunchPlaidLink,
       onConnectSimpleFin = onConnectSimpleFin,
-      onCreateManualAccount = { title, category, imageUri, websiteUrl, reminderDate, reminderFreq ->
-        onAddManualAccount(title, category, imageUri, websiteUrl, reminderDate, reminderFreq)
+      onCreateManualAccount = { title, accountLabel, category, imageUri, websiteUrl, reminderDate, reminderFreq ->
+        onAddManualAccount(title, accountLabel, category, imageUri, websiteUrl, reminderDate, reminderFreq)
         showAddSheet = false
       },
       onRequestNotificationPermission = requestNotificationPermission,
@@ -406,8 +407,8 @@ fun DashboardScreen(
         onUpdateAccount(id, name, label, category, cents)
         editingAccount = null
       },
-      onHide = { id ->
-        onSetAccountHidden(id, true)
+      onSetAccountHidden = { id, hidden ->
+        onSetAccountHidden(id, hidden)
         editingAccount = null
       },
       onSaveManualSettings = onSaveManualSettings,
@@ -433,15 +434,15 @@ fun DashboardScreen(
       syncMetadata = uiState.syncMetadata,
       savedPassphraseHint = uiState.savedPassphraseHint,
       isSyncing = isCurrentlySyncing,
-      linkedApps = uiState.linkedApps,
-      onChooseLinkedApp = { accountIds, institutionName ->
-        onLoadInstalledApps { apps ->
-          appPickerFromSettings = true
-          availableAppsForPicker = apps
-          pendingAppPicker = accountIds to institutionName
-        }
+      onEditInstitution = { organization ->
+        showSettingsSheet = false
+        editingInstitution = organization
       },
-      onRenameOrganization = onRenameOrganization,
+      onEditAccount = { account ->
+        showSettingsSheet = false
+        editingAccount = account
+      },
+      onSetAccountHidden = onSetAccountHidden,
       onRemoveOrganization = onRemoveOrganization,
       onDismiss = { showSettingsSheet = false },
       onSetupSync = onSetupSync,
@@ -449,8 +450,40 @@ fun DashboardScreen(
       onUnlinkLocalFolder = onUnlinkLocalFolder,
       onConnectDrive = onConnectDrive,
       onDisconnectDrive = onDisconnectDrive,
-      onCustomizeManualAccount = onCustomizeManualAccount,
-      onRequestNotificationPermission = requestNotificationPermission,
+    )
+  }
+
+  editingInstitution?.let { organization ->
+    val organizationAccounts = uiState.accounts.filter { it.id in organization.accountIds }
+    val linkedPackage =
+      organization.accountIds.firstNotNullOfOrNull {
+        uiState.linkedApps[it]?.takeIf { packageName -> packageName.isNotBlank() }
+      }
+    EditInstitutionSheet(
+      organization = organization,
+      accounts = organizationAccounts,
+      linkedAppName = linkedPackage?.let { appLabelFor(context, it) ?: it },
+      onDismiss = { editingInstitution = null },
+      onUpdate = { updatedOrganization, name, imageUri, clearImage, websiteUrl, updateWebsite ->
+        onUpdateInstitutionConfiguration(
+          updatedOrganization,
+          name,
+          imageUri,
+          clearImage,
+          websiteUrl,
+          updateWebsite,
+        )
+        editingInstitution = null
+      },
+      onLinkApp = {
+        if (organization.accountIds.isNotEmpty()) {
+          onLoadInstalledApps { apps ->
+            appPickerFromSettings = true
+            availableAppsForPicker = apps
+            pendingAppPicker = organization.accountIds to organization.institutionName
+          }
+        }
+      },
     )
   }
 
@@ -486,6 +519,7 @@ private fun CategoryPagerPage(
   onHandleInstitutionClick: (List<String>, String, String?, (List<AppInfo>) -> Unit) -> Unit,
   onOpenManualBrowser: (String?) -> Unit,
   onOpenAppPicker: (List<String>, String, List<AppInfo>) -> Unit,
+  onEditInstitution: (AccountItem) -> Unit,
 ) {
   val populatedGroups =
     section.categories
@@ -515,6 +549,7 @@ private fun CategoryPagerPage(
           onHandleInstitutionClick = onHandleInstitutionClick,
           onOpenManualBrowser = onOpenManualBrowser,
           onOpenAppPicker = onOpenAppPicker,
+          onEditInstitution = onEditInstitution,
         )
       }
     } else if (!isLoading) {

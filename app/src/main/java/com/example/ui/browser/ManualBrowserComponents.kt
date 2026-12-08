@@ -32,17 +32,9 @@ import com.example.ui.components.InstitutionLogo
 @Composable
 internal fun BrowserToolbar(
   account: AccountItem?,
-  canGoBack: Boolean,
-  canGoForward: Boolean,
-  wandArmed: Boolean,
-  onClose: () -> Unit,
-  onBack: () -> Unit,
-  onForward: () -> Unit,
-  onReload: () -> Unit,
-  onToggleWand: () -> Unit,
 ) {
   Row(
-    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
+    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
     if (account != null) {
@@ -63,15 +55,41 @@ internal fun BrowserToolbar(
       color = MaterialTheme.colorScheme.onSurface,
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,
-      modifier = Modifier.weight(1f),
+      modifier = Modifier.weight(1f).testTag("browser_title"),
     )
-    IconButton(onClick = onBack, enabled = canGoBack) {
+  }
+}
+
+@Composable
+internal fun BrowserControls(
+  canGoBack: Boolean,
+  canGoForward: Boolean,
+  wandArmed: Boolean,
+  onClose: () -> Unit,
+  onBack: () -> Unit,
+  onForward: () -> Unit,
+  onReload: () -> Unit,
+  onToggleWand: () -> Unit,
+) {
+  Row(
+    modifier =
+      Modifier.fillMaxWidth()
+        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+        .padding(horizontal = 8.dp, vertical = 2.dp)
+        .testTag("browser_navigation_controls"),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    IconButton(onClick = onBack, enabled = canGoBack, modifier = Modifier.testTag("browser_back")) {
       Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
     }
-    IconButton(onClick = onForward, enabled = canGoForward) {
+    IconButton(
+      onClick = onForward,
+      enabled = canGoForward,
+      modifier = Modifier.testTag("browser_forward"),
+    ) {
       Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "Forward")
     }
-    IconButton(onClick = onReload) {
+    IconButton(onClick = onReload, modifier = Modifier.testTag("browser_reload")) {
       Icon(Icons.Rounded.Refresh, contentDescription = "Reload")
     }
     IconButton(

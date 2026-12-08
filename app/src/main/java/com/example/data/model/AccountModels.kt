@@ -83,13 +83,22 @@ data class AccountItem(
   val manualSourceUrl: String? = null,
   /** Manual accounts: JSON [com.example.data.manual.BalanceLocator] for reading the balance. */
   val balanceLocator: String? = null,
-  /** Manual accounts: day of month (1-31) to be reminded to check the balance, or null. */
+  /** Legacy day of month (1-31) to be reminded to check the balance, or null. */
   val paymentDayOfMonth: Int? = null,
-  /** Manual accounts: anchor date (ISO YYYY-MM-DD) for balance sync reminders. */
+  /** Anchor date (ISO YYYY-MM-DD) for balance review reminders. */
   val reminderAnchorDate: String? = null,
-  /** Manual accounts: cadence (Daily, Weekly, Monthly) for balance sync reminders. */
+  /** Cadence (Daily, Weekly, Monthly) for balance review reminders. */
   val reminderFrequency: ReminderFrequency? = null,
 )
+
+fun customInstitutionId(institutionName: String): String {
+  val slug =
+    institutionName.lowercase(Locale.ROOT)
+      .replace(Regex("[^a-z0-9]+"), "-")
+      .trim('-')
+      .take(50)
+  return "custom-${slug.ifBlank { "institution" }}"
+}
 
 data class CategoryGroup(
   val category: AccountCategory,

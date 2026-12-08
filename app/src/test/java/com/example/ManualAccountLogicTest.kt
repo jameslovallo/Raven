@@ -219,7 +219,7 @@ class ManualAccountLogicTest {
     assertEquals(ReminderFrequency.MONTHLY, resolvedLegacy.frequency)
 
     val synced = modern.copy(provider = SyncProvider.PLAID)
-    assertNull(PaymentReminderSchedule.resolveSchedule(synced, today))
+    assertEquals(resolvedModern, PaymentReminderSchedule.resolveSchedule(synced, today))
   }
 
   // --- Storage ---
@@ -309,6 +309,7 @@ class ManualAccountLogicTest {
       AccountEditLogic.createManualAccount(
         title = "Neighborhood CU",
         category = AccountCategory.CHECKING,
+        accountLabel = "Primary Checking",
         logoAssetName = "img_123.png",
         websiteUrl = "https://neighborhood.example.com",
         reminderDate = LocalDate.of(2026, 12, 10),
@@ -316,6 +317,7 @@ class ManualAccountLogicTest {
         id = "manual_1",
       )
     assertEquals("img_123.png", createdWithAsset.logoAssetName)
+    assertEquals("Primary Checking", createdWithAsset.accountLabel)
     assertNull(createdWithAsset.logoUrl)
     assertEquals("2026-12-10", createdWithAsset.reminderAnchorDate)
     assertEquals(ReminderFrequency.WEEKLY, createdWithAsset.reminderFrequency)

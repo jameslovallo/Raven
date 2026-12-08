@@ -5,13 +5,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTextReplacement
 import com.example.core.OrganizationLogic
 import com.example.data.model.AccountCategory
 import com.example.data.model.AccountItem
@@ -63,6 +61,7 @@ class AccountCardInteractionTest {
 
     var openedManualBrowserId: String? = null
     var openedAppInstitution: String? = null
+    var editingInstitutionName: String? = null
     var editingAccount by mutableStateOf<AccountItem?>(null)
 
     composeTestRule.setContent {
@@ -75,6 +74,7 @@ class AccountCardInteractionTest {
             onHandleInstitutionClick = { _, name, _, _ -> openedAppInstitution = name },
             onOpenManualBrowser = { openedManualBrowserId = it },
             onOpenAppPicker = { _, _, _ -> },
+            onEditInstitution = { editingInstitutionName = it.institutionName },
           )
           InstitutionAccountsCard(
             accounts = listOf(syncedAccount),
@@ -83,6 +83,7 @@ class AccountCardInteractionTest {
             onHandleInstitutionClick = { _, name, _, _ -> openedAppInstitution = name },
             onOpenManualBrowser = { openedManualBrowserId = it },
             onOpenAppPicker = { _, _, _ -> },
+            onEditInstitution = { editingInstitutionName = it.institutionName },
           )
         }
 
@@ -91,7 +92,7 @@ class AccountCardInteractionTest {
             account = selected,
             onDismiss = { editingAccount = null },
             onUpdate = { _, _, _, _, _ -> editingAccount = null },
-            onHide = { editingAccount = null },
+            onSetAccountHidden = { _, _ -> editingAccount = null },
           )
         }
       }
@@ -107,15 +108,20 @@ class AccountCardInteractionTest {
     composeTestRule.onNodeWithText("Total Checking").assertIsDisplayed()
     composeTestRule.onNodeWithText("$5,432.10").assertIsDisplayed()
 
-    // Tapping institution header opens primary action (webview for custom, assigned app for synced)
-    composeTestRule.onNodeWithTag("institution_header_${customAccount.id}").performClick()
+    // Only the logo launches the custom browser or linked app.
+    composeTestRule.onNodeWithTag("institution_logo_button_${customAccount.id}").performClick()
     composeTestRule.waitForIdle()
     assertEquals(customAccount.id, openedManualBrowserId)
-    assertNull(editingAccount)
+    composeTestRule.onNodeWithTag("institution_name_button_${customAccount.id}").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals("Aidvantage", editingInstitutionName)
 
-    composeTestRule.onNodeWithTag("institution_header_${syncedAccount.id}").performClick()
+    composeTestRule.onNodeWithTag("institution_logo_button_${syncedAccount.id}").performClick()
     composeTestRule.waitForIdle()
     assertEquals("Chase", openedAppInstitution)
+    composeTestRule.onNodeWithTag("institution_name_button_${syncedAccount.id}").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals("Chase", editingInstitutionName)
     assertNull(editingAccount)
 
     // Tapping account balance row opens EditAccountSheet (rename + recategorize) for custom account
@@ -126,6 +132,8 @@ class AccountCardInteractionTest {
     assertEquals(customAccount.id, editingAccount?.id)
     composeTestRule.onNodeWithTag("edit_label_input").assertIsDisplayed()
     composeTestRule.onNodeWithTag("edit_category_selector").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("reminder_date_button").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("reminder_frequency_selector").assertIsDisplayed()
 
     // Dismiss sheet and verify synced account balance row also opens EditAccountSheet
     editingAccount = null
@@ -135,10 +143,12 @@ class AccountCardInteractionTest {
     assertEquals(syncedAccount.id, editingAccount?.id)
     composeTestRule.onNodeWithTag("edit_label_input").assertIsDisplayed()
     composeTestRule.onNodeWithTag("edit_category_selector").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("reminder_date_button").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("reminder_frequency_selector").assertIsDisplayed()
   }
 
   @Test
-  fun `tapping custom account in settings opens initial setup modal with customizable options`() {
+  fun `settings exposes institution editing and account visibility for every account`() {
     val customAccount =
       AccountItem(
         id = "manual_aid",
@@ -162,6 +172,12 @@ class AccountCardInteractionTest {
         provider = SyncProvider.PLAID,
         connectionId = "conn_chase",
       )
+    val hiddenAccount =
+      customAccount.copy(
+        id = "manual_hidden",
+        accountLabel = "Hidden savings",
+        isHidden = true,
+      )
     val chaseConn =
       LinkedConnection(
         id = "conn_chase",
@@ -171,15 +187,15 @@ class AccountCardInteractionTest {
         credential = "tok",
       )
 
-    val accounts = listOf(customAccount, syncedAccount)
+    val accounts = listOf(customAccount, hiddenAccount, syncedAccount)
     val connections = listOf(chaseConn)
     val orgs = OrganizationLogic.buildSettingsOrganizations(accounts, connections)
     val customOrg = orgs.first { it.provider == SyncProvider.MANUAL }
     val syncedOrg = orgs.first { it.provider == SyncProvider.PLAID }
 
-    var savedTitle: String? = null
-    var savedWebsite: String? = null
-    var pickedAppInstitution: String? = null
+    var editedOrganization: String? = null
+    var editedAccount: String? = null
+    var visibilityChanged: Pair<String, Boolean>? = null
 
     composeTestRule.setContent {
       RavenTheme {
@@ -189,9 +205,9 @@ class AccountCardInteractionTest {
           syncMetadata = SyncMetadata(),
           savedPassphraseHint = "",
           isSyncing = false,
-          linkedApps = emptyMap(),
-          onChooseLinkedApp = { _, title -> pickedAppInstitution = title },
-          onRenameOrganization = { _, _, _, _ -> },
+          onEditInstitution = { editedOrganization = it.institutionName },
+          onEditAccount = { editedAccount = it.id },
+          onSetAccountHidden = { id, hidden -> visibilityChanged = id to hidden },
           onRemoveOrganization = { _, _, _ -> },
           onDismiss = {},
           onSetupSync = {},
@@ -199,37 +215,25 @@ class AccountCardInteractionTest {
           onUnlinkLocalFolder = {},
           onConnectDrive = {},
           onDisconnectDrive = {},
-          onCustomizeManualAccount = { _, _, title, _, _, _, url, _, _, _ ->
-            savedTitle = title
-            savedWebsite = url
-          },
         )
       }
     }
 
     composeTestRule.waitForIdle()
 
-    // Synced org keeps logo -> app picker & text -> rename dialog
+    // Either institution control opens the institution editor.
     composeTestRule.onNodeWithTag("org_logo_button_${syncedOrg.key}").performClick()
-    composeTestRule.waitForIdle()
-    assertEquals("Chase", pickedAppInstitution)
-
-    // Custom org opens initial setup modal with all pre-filled fields
     composeTestRule.onNodeWithTag("org_name_button_${customOrg.key}").performClick()
     composeTestRule.waitForIdle()
+    assertEquals("Aidvantage", editedOrganization)
 
-    composeTestRule.onNodeWithTag("manual_title_input").performScrollTo().assertTextContains("Aidvantage")
-    composeTestRule.onNodeWithTag("manual_website_input").performScrollTo().assertTextContains("aidvantage", substring = true)
-    composeTestRule.onNodeWithTag("manual_category_selector").performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithTag("reminder_date_button").performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithTag("reminder_frequency_selector").performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithTag("upload_image_button").performScrollTo().assertIsDisplayed()
-
-    composeTestRule.onNodeWithTag("manual_title_input").performScrollTo().performTextReplacement("Aidvantage Loan")
-    composeTestRule.onNodeWithTag("manual_save_button").performScrollTo().performClick()
-    composeTestRule.waitForIdle()
-
-    assertEquals("Aidvantage Loan", savedTitle)
-    assertEquals(customAccount.manualSourceUrl, savedWebsite)
+    composeTestRule.onNodeWithTag("settings_account_row_${customAccount.id}").performScrollTo().performClick()
+    assertEquals(customAccount.id, editedAccount)
+    composeTestRule
+      .onNodeWithTag("settings_account_visibility_${hiddenAccount.id}")
+      .performScrollTo()
+      .performClick()
+    assertEquals(hiddenAccount.id to false, visibilityChanged)
+    composeTestRule.onNodeWithTag("settings_account_row_${hiddenAccount.id}").performScrollTo().assertIsDisplayed()
   }
 }

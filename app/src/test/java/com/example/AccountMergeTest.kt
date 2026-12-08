@@ -5,6 +5,7 @@ import com.example.data.model.AccountCategory
 import com.example.data.model.AccountItem
 import com.example.data.model.LinkedConnection
 import com.example.data.model.SyncProvider
+import com.example.data.model.customInstitutionId
 import com.example.data.model.computeTotalAssetsCents
 import com.example.data.model.computeTotalDebtsCents
 import com.example.data.model.groupAccountsByCategory
@@ -13,6 +14,7 @@ import com.example.data.sync.mergeProviderAccounts
 import com.example.ui.components.NO_LINKED_APP
 import com.example.ui.components.migrateInstitutionLinksToAccounts
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -81,6 +83,89 @@ class AccountMergeTest {
     assertEquals(777, account.balanceCents)
     assertTrue(account.isHidden)
     assertTrue(result.addedAccounts.isEmpty())
+  }
+
+  @Test
+  fun `custom institution title and image survive refresh and apply to new accounts`() {
+    val creditUnionId = customInstitutionId("Credit Union")
+    val existing =
+      listOf(
+        sf("1").copy(
+          institutionId = "custom",
+          institutionName = "My Credit Union",
+          logoAssetName = "custom-logo.png",
+        )
+      )
+    val fetched =
+      listOf(
+        sf("1", balance = 300).copy(institutionId = creditUnionId, institutionName = "Credit Union"),
+        sf("2").copy(institutionId = creditUnionId, institutionName = "Credit Union"),
+      )
+
+    val result = mergeProviderAccounts(existing, "sf_a", fetched)
+
+    assertEquals("My Credit Union", result.accounts[0].institutionName)
+    assertEquals("custom-logo.png", result.accounts[0].logoAssetName)
+    assertEquals(creditUnionId, result.accounts[0].institutionId)
+    assertEquals("My Credit Union", result.accounts[1].institutionName)
+    assertEquals("custom-logo.png", result.accounts[1].logoAssetName)
+    assertEquals(creditUnionId, result.accounts[1].institutionId)
+  }
+
+  @Test
+  fun `new plaid accounts inherit saved institution title and image`() {
+    val fresh =
+      AccountItem(
+        id = "new_account",
+        institutionId = "chase",
+        institutionName = "Chase Bank",
+        accountLabel = "New Checking",
+        category = AccountCategory.CHECKING,
+        balanceCents = 100L,
+        provider = SyncProvider.PLAID,
+        connectionId = "plaid_1",
+        externalAccountId = "new_ext",
+      )
+
+    val result =
+      mergeProviderAccounts(
+        existingAccounts = emptyList(),
+        connectionId = "plaid_1",
+        fetchedAccounts = listOf(fresh),
+        institutionNameHint = "My Chase",
+        logoAssetNameHint = "chase-custom.png",
+      )
+
+    assertEquals("My Chase", result.accounts.single().institutionName)
+    assertEquals("chase-custom.png", result.accounts.single().logoAssetName)
+  }
+
+  @Test
+  fun `new SimpleFIN accounts inherit only their own custom institution settings`() {
+    val bankAId = customInstitutionId("Bank A")
+    val bankBId = customInstitutionId("Bank B")
+    val existing =
+      listOf(
+        sf("old_a").copy(
+          institutionId = bankAId,
+          institutionName = "My Bank A",
+          logoAssetName = "bank-a.png",
+        )
+      )
+    val fetched =
+      listOf(
+        sf("new_a").copy(institutionId = bankAId, institutionName = "Bank A"),
+        sf("new_b").copy(institutionId = bankBId, institutionName = "Bank B"),
+      )
+
+    val result = mergeProviderAccounts(existing, "sf_a", fetched)
+    val newBankA = result.accounts.single { it.externalAccountId == "new_a" }
+    val newBankB = result.accounts.single { it.externalAccountId == "new_b" }
+
+    assertEquals("My Bank A", newBankA.institutionName)
+    assertEquals("bank-a.png", newBankA.logoAssetName)
+    assertEquals("Bank B", newBankB.institutionName)
+    assertNull(newBankB.logoAssetName)
   }
 
   @Test

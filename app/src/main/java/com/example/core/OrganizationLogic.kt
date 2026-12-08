@@ -3,6 +3,7 @@ package com.example.core
 import com.example.data.model.AccountItem
 import com.example.data.model.LinkedConnection
 import com.example.data.model.SyncProvider
+import com.example.data.model.institutionIconUrl
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -26,6 +27,11 @@ data class OrganizationRemovalResult(
 )
 
 data class OrganizationRenameResult(
+  val updatedAccounts: List<AccountItem>,
+  val updatedConnections: List<LinkedConnection>,
+)
+
+data class InstitutionConfigurationResult(
   val updatedAccounts: List<AccountItem>,
   val updatedConnections: List<LinkedConnection>,
 )
@@ -162,6 +168,55 @@ object OrganizationLogic {
         }
       }
     return OrganizationRenameResult(updatedAccounts, updatedConnections)
+  }
+
+  fun updateInstitutionConfiguration(
+    accounts: List<AccountItem>,
+    connections: List<LinkedConnection>,
+    organization: SettingsOrganization,
+    newInstitutionName: String,
+    newLogoAssetName: String?,
+    updateLogo: Boolean,
+    updateWebsite: Boolean,
+    websiteUrl: String?,
+  ): InstitutionConfigurationResult {
+    val trimmedName = newInstitutionName.trim().ifBlank { organization.institutionName }
+    val cleanWebsite = websiteUrl?.trim()?.takeIf { it.isNotEmpty() }
+    val accountIds = organization.accountIds.toSet()
+    val isCustom = organization.provider == SyncProvider.MANUAL && updateWebsite
+    val updatedAccounts =
+      accounts.map { account ->
+        if (account.id !in accountIds) return@map account
+        val nextAssetName = if (updateLogo) newLogoAssetName else account.logoAssetName
+        val websiteChanged = isCustom && account.manualSourceUrl != cleanWebsite
+        account.copy(
+          institutionName = trimmedName,
+          logoAssetName = nextAssetName,
+          logoUrl =
+            if (isCustom && nextAssetName.isNullOrBlank() && (updateLogo || websiteChanged)) {
+              institutionIconUrl(cleanWebsite)
+            } else {
+              account.logoUrl
+            },
+          manualSourceUrl = if (isCustom) cleanWebsite else account.manualSourceUrl,
+          balanceLocator = if (websiteChanged) null else account.balanceLocator,
+        )
+      }
+    val updatedConnections =
+      if (organization.provider == SyncProvider.PLAID && organization.connectionId != null) {
+        connections.map { connection ->
+          if (connection.id != organization.connectionId) connection
+          else {
+            connection.copy(
+              institutionName = trimmedName,
+              logoAssetName = if (updateLogo) newLogoAssetName else connection.logoAssetName,
+            )
+          }
+        }
+      } else {
+        connections
+      }
+    return InstitutionConfigurationResult(updatedAccounts, updatedConnections)
   }
 
   fun removeOrganization(

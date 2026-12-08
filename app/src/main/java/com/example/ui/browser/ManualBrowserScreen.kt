@@ -246,27 +246,6 @@ fun ManualBrowserScreen(
     Column(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
       BrowserToolbar(
         account = account,
-        canGoBack = canGoBack,
-        canGoForward = canGoForward,
-        wandArmed = wandArmed,
-        onClose = onClose,
-        onBack = { webViewRef.instance?.goBack() },
-        onForward = { webViewRef.instance?.goForward() },
-        onReload = {
-          if (rendererCrashCount >= 2) {
-            rendererCrashCount = 0
-            webViewGeneration++
-          } else {
-            webViewRef.instance?.reload()
-          }
-        },
-        onToggleWand = {
-          val nextArmed = !wandArmed
-          wandArmed = nextArmed
-          val script =
-            if (nextArmed) ManualBrowserScripts.CAPTURE else ManualBrowserScripts.DISARM_CAPTURE
-          runCatching { webViewRef.instance?.evaluateJavascript(script, null) }
-        },
       )
 
       OutlinedTextField(
@@ -435,6 +414,30 @@ fun ManualBrowserScreen(
           )
         }
       }
+
+      BrowserControls(
+        canGoBack = canGoBack,
+        canGoForward = canGoForward,
+        wandArmed = wandArmed,
+        onClose = onClose,
+        onBack = { webViewRef.instance?.goBack() },
+        onForward = { webViewRef.instance?.goForward() },
+        onReload = {
+          if (rendererCrashCount >= 2) {
+            rendererCrashCount = 0
+            webViewGeneration++
+          } else {
+            webViewRef.instance?.reload()
+          }
+        },
+        onToggleWand = {
+          val nextArmed = !wandArmed
+          wandArmed = nextArmed
+          val script =
+            if (nextArmed) ManualBrowserScripts.CAPTURE else ManualBrowserScripts.DISARM_CAPTURE
+          runCatching { webViewRef.instance?.evaluateJavascript(script, null) }
+        },
+      )
     }
   }
 

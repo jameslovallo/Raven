@@ -31,6 +31,8 @@ fun mergeProviderAccounts(
   fetchedAccounts: List<AccountItem>,
   excludedExternalAccountIds: Set<String> = emptySet(),
   permanentlyRemovedExternalAccountIds: Set<String> = emptySet(),
+  institutionNameHint: String? = null,
+  logoAssetNameHint: String? = null,
 ): AccountMergeResult {
   val fetchedByExtId = LinkedHashMap<String, AccountItem>()
   val fetchedWithoutExtId = mutableListOf<AccountItem>()
@@ -57,12 +59,14 @@ fun mergeProviderAccounts(
       if (fresh != null && usedExtIds.add(extId!!)) {
         fresh.copy(
           id = prior.id,
+          institutionId = fresh.institutionId,
           institutionName = prior.institutionName.ifBlank { fresh.institutionName },
           category = prior.category,
           isHidden = prior.isHidden,
           accountLabel = prior.accountLabel.ifBlank { fresh.accountLabel },
           logoBase64 = fresh.logoBase64 ?: prior.logoBase64,
           logoUrl = fresh.logoUrl ?: prior.logoUrl,
+          logoAssetName = prior.logoAssetName ?: fresh.logoAssetName,
         )
       } else {
         prior
@@ -72,7 +76,29 @@ fun mergeProviderAccounts(
   val knownIds = merged.mapTo(mutableSetOf()) { it.id }
   val added =
     (fetchedByExtId.values.filter { it.externalAccountId !in usedExtIds } + fetchedWithoutExtId)
-      .map { if (it.externalAccountId in excludedExternalAccountIds) it.copy(isHidden = true) else it }
+      .map { fresh ->
+        val institutionSettings =
+          merged.firstOrNull { prior ->
+            prior.connectionId == connectionId &&
+              prior.provider == fresh.provider &&
+              ((fresh.institutionId != "custom" && prior.institutionId == fresh.institutionId) ||
+                prior.institutionName.equals(fresh.institutionName, ignoreCase = true))
+          }
+        fresh.copy(
+          institutionName =
+            institutionSettings?.institutionName
+              ?: if (fresh.provider == SyncProvider.PLAID) {
+                institutionNameHint?.takeIf { it.isNotBlank() } ?: fresh.institutionName
+              } else {
+                fresh.institutionName
+              },
+          logoAssetName =
+            institutionSettings?.logoAssetName
+              ?: (if (fresh.provider == SyncProvider.PLAID) logoAssetNameHint else null)
+              ?: fresh.logoAssetName,
+          isHidden = fresh.isHidden || fresh.externalAccountId in excludedExternalAccountIds,
+        )
+      }
       .filter { knownIds.add(it.id) }
 
   return AccountMergeResult(accounts = merged + added, addedAccounts = added)

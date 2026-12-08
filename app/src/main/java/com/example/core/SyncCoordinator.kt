@@ -98,7 +98,13 @@ class SyncCoordinator(private val repository: RavenRepository) {
           val updatedConnections =
             currentConnections.filterNot { it.id == connectionId } + newConnection
           val updatedAccounts =
-            repository.mergeSyncedAccounts(currentAccounts, connectionId, fetched).accounts
+            repository.mergeSyncedAccounts(
+              currentAccounts,
+              connectionId,
+              fetched,
+              institutionNameHint = newConnection.institutionName,
+              logoAssetNameHint = newConnection.logoAssetName,
+            ).accounts
           repository.savePayload(updatedAccounts, updatedConnections)
           SyncWorkflowOutcome.Updated(
             accounts = updatedAccounts,

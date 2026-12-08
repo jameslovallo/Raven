@@ -198,28 +198,6 @@ fun ExperianImportScreen(
         fontWeight = FontWeight.SemiBold,
         modifier = Modifier.weight(1f),
       )
-      IconButton(onClick = onClose, modifier = Modifier.testTag("experian_import_close")) {
-        Icon(Icons.Rounded.Close, contentDescription = "Close import")
-      }
-    }
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-      IconButton(onClick = { webViewRef.instance?.goBack() }, enabled = canGoBack) {
-        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-      }
-      IconButton(onClick = { webViewRef.instance?.goForward() }, enabled = canGoForward) {
-        Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "Forward")
-      }
-      IconButton(onClick = { webViewRef.instance?.reload() }) {
-        Icon(Icons.Rounded.Refresh, contentDescription = "Reload")
-      }
-      Text(
-        text = "Experian secure browser",
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.weight(1f).padding(start = 4.dp),
-      )
     }
     Text(
       text = "Sign in to Experian and open your credit report. Raven scans only when you tap Scan; report data stays on this device.",
@@ -382,6 +360,35 @@ fun ExperianImportScreen(
             Text("Add $validSelectedCount")
           }
         }
+      }
+    }
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+      horizontalArrangement = Arrangement.SpaceEvenly,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      IconButton(
+        onClick = { webViewRef.instance?.goBack() },
+        enabled = canGoBack,
+        modifier = Modifier.testTag("experian_browser_back"),
+      ) {
+        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+      }
+      IconButton(
+        onClick = { webViewRef.instance?.goForward() },
+        enabled = canGoForward,
+        modifier = Modifier.testTag("experian_browser_forward"),
+      ) {
+        Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "Forward")
+      }
+      IconButton(
+        onClick = { webViewRef.instance?.reload() },
+        modifier = Modifier.testTag("experian_browser_reload"),
+      ) {
+        Icon(Icons.Rounded.Refresh, contentDescription = "Reload")
+      }
+      IconButton(onClick = onClose, modifier = Modifier.testTag("experian_import_close")) {
+        Icon(Icons.Rounded.Close, contentDescription = "Close import")
       }
     }
   }

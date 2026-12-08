@@ -2,7 +2,6 @@ package com.example.data.manual
 
 import com.example.data.model.AccountItem
 import com.example.data.model.ReminderFrequency
-import com.example.data.model.SyncProvider
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalTime
@@ -16,7 +15,7 @@ data class ResolvedReminderSchedule(
   val frequency: ReminderFrequency,
 )
 
-/** When to remind the user to open a manual account's website to sync its balance. */
+/** When to remind the user to review an account and update its balance. */
 object PaymentReminderSchedule {
   val DEFAULT_TIME: LocalTime = LocalTime.of(9, 0)
 
@@ -24,7 +23,6 @@ object PaymentReminderSchedule {
     account: AccountItem,
     today: LocalDate = LocalDate.now(),
   ): ResolvedReminderSchedule? {
-    if (account.provider != SyncProvider.MANUAL) return null
     val frequency = account.reminderFrequency
     val anchor = account.reminderAnchorDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
     if (frequency != null && anchor != null) {

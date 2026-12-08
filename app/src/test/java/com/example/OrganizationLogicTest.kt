@@ -70,6 +70,112 @@ class OrganizationLogicTest {
   }
 
   @Test
+  fun `institution configuration updates all linked accounts and provider connection`() {
+    val connection =
+      LinkedConnection(
+        id = "plaid_1",
+        provider = SyncProvider.PLAID,
+        institutionId = "chase",
+        institutionName = "Chase",
+        credential = "token",
+      )
+    val accounts =
+      listOf(
+        AccountItem(
+          id = "visible",
+          institutionId = "chase",
+          institutionName = "Chase",
+          accountLabel = "Checking",
+          category = AccountCategory.CHECKING,
+          balanceCents = 100L,
+          provider = SyncProvider.PLAID,
+          connectionId = "plaid_1",
+        ),
+        AccountItem(
+          id = "hidden",
+          institutionId = "chase",
+          institutionName = "Chase",
+          accountLabel = "Savings",
+          category = AccountCategory.SAVINGS,
+          balanceCents = 200L,
+          provider = SyncProvider.PLAID,
+          connectionId = "plaid_1",
+          isHidden = true,
+        ),
+      )
+    val organization = OrganizationLogic.buildSettingsOrganizations(accounts, listOf(connection)).single()
+
+    val updated =
+      OrganizationLogic.updateInstitutionConfiguration(
+        accounts = accounts,
+        connections = listOf(connection),
+        organization = organization,
+        newInstitutionName = "My Chase",
+        newLogoAssetName = "custom.png",
+        updateLogo = true,
+        updateWebsite = false,
+        websiteUrl = null,
+      )
+
+    assertEquals(listOf("My Chase", "My Chase"), updated.updatedAccounts.map { it.institutionName })
+    assertEquals(listOf("custom.png", "custom.png"), updated.updatedAccounts.map { it.logoAssetName })
+    assertEquals(listOf(false, true), updated.updatedAccounts.map { it.isHidden })
+    assertEquals("My Chase", updated.updatedConnections.single().institutionName)
+    assertEquals("custom.png", updated.updatedConnections.single().logoAssetName)
+    assertEquals(accounts.map { it.updatedAtEpochMs }, updated.updatedAccounts.map { it.updatedAtEpochMs })
+  }
+
+  @Test
+  fun `custom institution updates URL and shared image while clearing stale locators`() {
+    val accounts =
+      listOf(
+        AccountItem(
+          id = "custom_checking",
+          institutionId = "custom",
+          institutionName = "Old Credit Union",
+          accountLabel = "Checking",
+          category = AccountCategory.CHECKING,
+          balanceCents = 100L,
+          manualSourceUrl = "https://old.example.com",
+          balanceLocator = "old-locator",
+          logoAssetName = "old.png",
+        ),
+        AccountItem(
+          id = "custom_savings",
+          institutionId = "custom",
+          institutionName = "Old Credit Union",
+          accountLabel = "Savings",
+          category = AccountCategory.SAVINGS,
+          balanceCents = 200L,
+          manualSourceUrl = "https://old.example.com",
+          logoAssetName = "old.png",
+        ),
+      )
+    val organization = OrganizationLogic.buildSettingsOrganizations(accounts, emptyList()).single()
+
+    val updated =
+      OrganizationLogic.updateInstitutionConfiguration(
+        accounts = accounts,
+        connections = emptyList(),
+        organization = organization,
+        newInstitutionName = "New Credit Union",
+        newLogoAssetName = "new.png",
+        updateLogo = true,
+        updateWebsite = true,
+        websiteUrl = "https://new.example.com/login",
+      )
+
+    assertEquals(listOf("New Credit Union", "New Credit Union"), updated.updatedAccounts.map { it.institutionName })
+    assertEquals(listOf("new.png", "new.png"), updated.updatedAccounts.map { it.logoAssetName })
+    assertEquals(
+      listOf("https://new.example.com/login", "https://new.example.com/login"),
+      updated.updatedAccounts.map { it.manualSourceUrl },
+    )
+    assertNull(updated.updatedAccounts.first().balanceLocator)
+    assertEquals(accounts.map { it.updatedAtEpochMs }, updated.updatedAccounts.map { it.updatedAtEpochMs })
+  }
+
+  @Test
   fun `removeOrganization removes matching accounts and connection`() {
     val conn =
       LinkedConnection(

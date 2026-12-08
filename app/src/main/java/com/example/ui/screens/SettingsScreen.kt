@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
@@ -42,19 +41,14 @@ import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.core.OrganizationLogic
 import com.example.core.SettingsOrganization
-import com.example.data.model.AccountCategory
 import com.example.data.model.AccountItem
 import com.example.data.model.LinkedConnection
-import com.example.data.model.ReminderFrequency
 import com.example.data.model.SyncMetadata
-import com.example.data.model.SyncProvider
 import com.example.ui.components.CrossDeviceSyncSection
 import com.example.ui.components.InstitutionsSection
 import com.example.ui.components.PassphraseSetupDialog
 import com.example.ui.components.RemoveOrganizationDialog
-import com.example.ui.components.RenameInstitutionDialog
 import com.example.ui.theme.RavenTonalRoles
-import java.time.LocalDate
 
 private enum class PendingSyncSetupTarget {
   LOCAL_FOLDER,
@@ -69,14 +63,9 @@ fun SettingsScreen(
   syncMetadata: SyncMetadata,
   savedPassphraseHint: String,
   isSyncing: Boolean,
-  linkedApps: Map<String, String>,
-  onChooseLinkedApp: (accountIds: List<String>, title: String) -> Unit,
-  onRenameOrganization: (
-    connectionId: String?,
-    institutionId: String,
-    oldInstitutionName: String,
-    newInstitutionName: String,
-  ) -> Unit,
+  onEditInstitution: (SettingsOrganization) -> Unit,
+  onEditAccount: (AccountItem) -> Unit,
+  onSetAccountHidden: (String, Boolean) -> Unit,
   onRemoveOrganization: (connectionId: String?, institutionId: String, institutionName: String) -> Unit,
   onDismiss: () -> Unit,
   onSetupSync: (String) -> Unit,
@@ -84,74 +73,15 @@ fun SettingsScreen(
   onUnlinkLocalFolder: () -> Unit,
   onConnectDrive: (String) -> Unit,
   onDisconnectDrive: () -> Unit,
-  onCustomizeManualAccount: (
-    accountId: String,
-    orgAccountIds: List<String>,
-    title: String,
-    category: AccountCategory,
-    newImageUri: Uri?,
-    clearUploadedImage: Boolean,
-    websiteUrl: String?,
-    reminderDate: LocalDate?,
-    reminderFrequency: ReminderFrequency?,
-    openWebsiteAfter: Boolean,
-  ) -> Unit = { _, _, _, _, _, _, _, _, _, _ -> },
-  onRequestNotificationPermission: () -> Unit = {},
 ) {
   var pendingSetupTarget by remember { mutableStateOf<PendingSyncSetupTarget?>(null) }
   var pendingRemovalOrg by remember { mutableStateOf<SettingsOrganization?>(null) }
-  var pendingRenameOrg by remember { mutableStateOf<SettingsOrganization?>(null) }
-  var pendingCustomOrg by remember { mutableStateOf<SettingsOrganization?>(null) }
 
   val organizations =
     remember(accounts, connections) {
       OrganizationLogic.buildSettingsOrganizations(accounts, connections)
     }
 
-  pendingCustomOrg?.let { org ->
-    val targetAccount =
-      accounts.firstOrNull { it.id in org.accountIds }
-        ?: accounts.firstOrNull {
-          it.provider == SyncProvider.MANUAL &&
-            it.institutionId == org.institutionId &&
-            it.institutionName.equals(org.institutionName, ignoreCase = true)
-        }
-    if (targetAccount != null) {
-      ManualAccountSetupSheet(
-        account = targetAccount,
-        onDismiss = { pendingCustomOrg = null },
-        onSave = { title, category, newUri, clearImage, websiteUrl, remDate, remFreq, openWebsite ->
-          onCustomizeManualAccount(
-            targetAccount.id,
-            org.accountIds,
-            title,
-            category,
-            newUri,
-            clearImage,
-            websiteUrl,
-            remDate,
-            remFreq,
-            openWebsite,
-          )
-          pendingCustomOrg = null
-        },
-        onRequestNotificationPermission = onRequestNotificationPermission,
-      )
-    } else {
-      pendingCustomOrg = null
-    }
-  }
-
-  pendingRenameOrg?.let { org ->
-    RenameInstitutionDialog(
-      currentName = org.institutionName,
-      onConfirm = { newName ->
-        onRenameOrganization(org.connectionId, org.institutionId, org.institutionName, newName)
-        pendingRenameOrg = null
-      },
-      onDismiss = { pendingRenameOrg = null },
-    )
-  }
 
   pendingRemovalOrg?.let { org ->
     RemoveOrganizationDialog(
@@ -260,12 +190,12 @@ fun SettingsScreen(
 
       InstitutionsSection(
         organizations = organizations,
-        linkedApps = linkedApps,
+        accounts = accounts,
         cardColor = cardColor,
-        onChooseLinkedApp = onChooseLinkedApp,
-        onRenameClick = { pendingRenameOrg = it },
+        onEditInstitution = onEditInstitution,
+        onEditAccount = onEditAccount,
+        onSetAccountHidden = onSetAccountHidden,
         onRemoveClick = { pendingRemovalOrg = it },
-        onCustomizeCustomOrg = { pendingCustomOrg = it },
       )
 
       CrossDeviceSyncSection(

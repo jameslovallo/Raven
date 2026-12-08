@@ -12,7 +12,7 @@ import kotlin.math.abs
 import org.json.JSONObject
 import org.json.JSONTokener
 
-const val EXPERIAN_REPORT_URL = "https://usa.experian.com/mfe/credit/report/"
+const val EXPERIAN_REPORT_URL = "https://usa.experian.com/mfe/credit/report/experian/now"
 
 data class ExperianAccountDraft(
   val institutionName: String,

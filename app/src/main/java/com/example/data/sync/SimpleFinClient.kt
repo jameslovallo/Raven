@@ -5,6 +5,7 @@ import com.example.data.model.AccountCategory
 import com.example.data.model.AccountItem
 import com.example.data.model.InstitutionCatalog
 import com.example.data.model.SyncProvider
+import com.example.data.model.customInstitutionId
 import com.example.data.model.institutionIconUrl
 import java.io.IOException
 import java.net.URI
@@ -119,7 +120,7 @@ class SimpleFinClient(
       result +=
         AccountItem(
           id = "sf_$extId",
-          institutionId = matchedBrand?.id ?: "custom",
+          institutionId = matchedBrand?.id ?: customInstitutionId(orgName),
           institutionName = matchedBrand?.name ?: orgName,
           accountLabel = accountName,
           category = category,

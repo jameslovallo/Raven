@@ -23,6 +23,7 @@ import com.example.data.model.SyncProvider
 import com.example.data.model.institutionIconUrl
 import com.example.ui.browser.ManualBrowserScreen
 import com.example.ui.browser.SecureWebViewClient
+import com.example.ui.browser.createSecureWebView
 import com.example.ui.browser.extractSimpleFinSetupToken
 import com.example.ui.browser.isAllowedNavigationUrl
 import com.example.ui.browser.isAllowedWebUrl
@@ -64,6 +65,8 @@ class BrowserHelpersTest {
     assertTrue(isAllowedWebUrl("https://bank.com"))
     assertTrue(isAllowedWebUrl(aidvantageUrl))
     assertTrue(isAllowedNavigationUrl(aidvantageUrl))
+    assertTrue(isAllowedNavigationUrl("https://login.experian.com/oauth/authorize"))
+    assertTrue(isAllowedNavigationUrl("https://usa.experian.com/mfe/credit/report/experian/now"))
     assertTrue(isAllowedNavigationUrl("about:blank"))
     assertFalse(isAllowedWebUrl("about:blank"))
     assertFalse(isAllowedWebUrl("intent://scan#Intent;end"))
@@ -76,6 +79,18 @@ class BrowserHelpersTest {
     assertEquals("https://mybank.com", normalizeTypedUrl(" mybank.com "))
     assertEquals("http://x.org", normalizeTypedUrl("http://x.org"))
     assertNull(normalizeTypedUrl("my bank"))
+  }
+
+  @Test
+  fun `secure WebView supports authenticated redirects and same-view target blank links`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val webView = createSecureWebView(context)
+
+    assertTrue(webView.settings.javaScriptEnabled)
+    assertTrue(webView.settings.domStorageEnabled)
+    assertFalse(webView.settings.supportMultipleWindows())
+
+    webView.destroy()
   }
 
   @Test
@@ -148,7 +163,7 @@ class BrowserHelpersTest {
           onDismiss = { dismissed = true },
           onLaunchPlaidLink = {},
           onConnectSimpleFin = {},
-          onCreateManualAccount = { _, _, _, _, _, _ -> },
+          onCreateManualAccount = { _, _, _, _, _, _, _ -> },
           onStartExperianImport = { startedImport = true },
         )
       }
@@ -162,8 +177,9 @@ class BrowserHelpersTest {
   }
 
   @Test
-  fun `custom manual setup opens browser screen for Aidvantage URL with explicit Close button`() {
+  fun `custom manual setup completes institution and account steps before opening browser`() {
     var createdUrl: String? = null
+    var createdLabel: String? = null
     var createdAccount by mutableStateOf<AccountItem?>(null)
     var closed = false
 
@@ -175,13 +191,15 @@ class BrowserHelpersTest {
             onDismiss = {},
             onLaunchPlaidLink = {},
             onConnectSimpleFin = {},
-            onCreateManualAccount = { title, category, _, url, date, freq ->
+            onCreateManualAccount = { title, accountLabel, category, _, url, date, freq ->
               createdUrl = url
+              createdLabel = accountLabel
               createdAccount =
                 AccountItem(
                   id = "aidvantage_1",
                   institutionId = "aidvantage",
                   institutionName = title,
+                  accountLabel = accountLabel,
                   category = category,
                   balanceCents = 0L,
                   provider = SyncProvider.MANUAL,
@@ -207,16 +225,21 @@ class BrowserHelpersTest {
     composeTestRule.onNodeWithTag("connect_choice_manual").performClick()
     composeTestRule.waitForIdle()
 
-    composeTestRule.onNodeWithTag("manual_title_input").performScrollTo().performTextInput("Aidvantage")
-    composeTestRule.onNodeWithTag("manual_website_input").performScrollTo().performTextInput(aidvantageUrl)
+    composeTestRule.onNodeWithTag("manual_institution_name").performScrollTo().performTextInput("Aidvantage")
+    composeTestRule.onNodeWithTag("manual_institution_website").performScrollTo().performTextInput(aidvantageUrl)
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("manual_institution_continue").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag("manual_account_label").performScrollTo().performTextInput("Loan")
     composeTestRule.waitForIdle()
 
-    composeTestRule.onNodeWithTag("manual_open_website_button").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag("manual_account_continue").performScrollTo().performClick()
     composeTestRule.waitForIdle()
 
     assertEquals(aidvantageUrl, createdUrl)
+    assertEquals("Loan", createdLabel)
     composeTestRule.onNodeWithTag("browser_url_bar").assertIsDisplayed()
     composeTestRule.onNodeWithTag("manual_browser_webview").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("browser_navigation_controls").assertIsDisplayed()
     composeTestRule.onNodeWithTag("browser_close").assertIsDisplayed()
     composeTestRule.onNodeWithTag("browser_magic_wand").assertIsDisplayed()
 

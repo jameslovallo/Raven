@@ -272,6 +272,8 @@ class RavenRepository(private val context: Context) {
     fetchedAccounts: List<AccountItem>,
     excludedExternalAccountIds: Set<String> = emptySet(),
     permanentlyRemovedExternalAccountIds: Set<String> = emptySet(),
+    institutionNameHint: String? = null,
+    logoAssetNameHint: String? = null,
   ): AccountMergeResult =
     mergeProviderAccounts(
       existingAccounts,
@@ -279,6 +281,8 @@ class RavenRepository(private val context: Context) {
       fetchedAccounts,
       excludedExternalAccountIds,
       permanentlyRemovedExternalAccountIds,
+      institutionNameHint,
+      logoAssetNameHint,
     )
 
   suspend fun refreshLiveConnections(
@@ -327,6 +331,8 @@ class RavenRepository(private val context: Context) {
               fetched,
               conn.excludedExternalAccountIds.toSet(),
               conn.permanentlyRemovedExternalAccountIds.toSet(),
+              institutionNameHint = conn.institutionName.takeIf { conn.provider == SyncProvider.PLAID },
+              logoAssetNameHint = conn.logoAssetName,
             )
           workingAccounts = merge.accounts
           newAccountCount += merge.addedAccounts.size

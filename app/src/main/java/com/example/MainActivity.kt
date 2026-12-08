@@ -126,8 +126,8 @@ class MainActivity : ComponentActivity() {
             onAddManualAccount = viewModel::addManualAccount,
             onUpdateAccount = viewModel::updateAccount,
             onSetAccountHidden = viewModel::setAccountHidden,
-            onRenameOrganization = viewModel::renameOrganization,
             onRemoveOrganization = viewModel::removeOrganization,
+            onUpdateInstitutionConfiguration = viewModel::updateInstitutionConfiguration,
             onSetupSync = viewModel::setupCrossDeviceSync,
             onPickLocalFolder = { folderPickerLauncher.launch(null) },
             onUnlinkLocalFolder = viewModel::disconnectLocalFolder,
@@ -146,7 +146,6 @@ class MainActivity : ComponentActivity() {
             onLoadInstalledApps = { cb -> viewModel.loadInstalledApps(context, cb) },
             onOpenManualBrowser = viewModel::openManualBrowser,
             onSaveManualSettings = viewModel::updateManualAccountSettings,
-            onCustomizeManualAccount = viewModel::customizeManualAccount,
             onImportExperianAccounts = viewModel::addExperianAccounts,
           )
           manualBrowserRequest?.takeIf { !uiState.isLoading }?.let { request ->
