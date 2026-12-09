@@ -1,14 +1,15 @@
 package com.example
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import com.example.core.SettingsOrganization
-import com.example.data.model.AccountCategory
-import com.example.data.model.AccountItem
+import com.example.data.model.InstitutionDestination
 import com.example.data.model.SyncProvider
 import com.example.ui.screens.EditInstitutionSheet
 import com.example.ui.theme.RavenTheme
@@ -26,42 +27,30 @@ class InstitutionEditSheetTest {
 
   @Test
   fun `custom institution edits name and website from its institution sheet`() {
-    val account =
-      AccountItem(
-        id = "custom_checking",
-        institutionId = "custom-credit-union",
-        institutionName = "Old Credit Union",
-        accountLabel = "Checking",
-        category = AccountCategory.CHECKING,
-        balanceCents = 100L,
-        manualSourceUrl = "https://old.example.com",
-      )
     val organization =
       SettingsOrganization(
-        key = "manual:custom-credit-union:old-credit-union",
+        key = "institution:custom-credit-union",
         connectionId = null,
-        institutionId = account.institutionId,
-        institutionName = account.institutionName,
+        institutionId = "custom-credit-union",
+        institutionName = "Old Credit Union",
         provider = SyncProvider.MANUAL,
         logoBase64 = null,
         logoUrl = null,
-        accountIds = listOf(account.id),
+        destination = InstitutionDestination.Website("https://old.example.com"),
+        accountIds = emptyList(),
       )
     var savedName: String? = null
-    var savedWebsite: String? = null
-    var updateWebsite = false
+    var savedDestination: InstitutionDestination? = null
 
     composeTestRule.setContent {
       RavenTheme {
         EditInstitutionSheet(
           organization = organization,
-          accounts = listOf(account),
           linkedAppName = null,
           onDismiss = {},
-          onUpdate = { _, name, _, _, website, update ->
+          onUpdate = { _, name, _, _, destination ->
             savedName = name
-            savedWebsite = website
-            updateWebsite = update
+            savedDestination = destination
           },
           onLinkApp = {},
         )
@@ -74,36 +63,29 @@ class InstitutionEditSheetTest {
     composeTestRule
       .onNodeWithTag("edit_institution_website_input")
       .performTextReplacement("new.example.com/login")
-    composeTestRule.onNodeWithTag("edit_institution_update").performClick()
+    composeTestRule
+      .onNodeWithTag("edit_institution_update")
+      .performScrollTo()
+      .assertIsEnabled()
+      .performClick()
+    composeTestRule.waitForIdle()
 
     assertEquals("New Credit Union", savedName)
-    assertEquals("https://new.example.com/login", savedWebsite)
-    assertEquals(true, updateWebsite)
+    assertEquals(InstitutionDestination.Website("https://new.example.com/login"), savedDestination)
   }
 
   @Test
   fun `synced institution offers app linking and identifies its provider`() {
-    val account =
-      AccountItem(
-        id = "plaid_checking",
-        institutionId = "chase",
-        institutionName = "Chase",
-        accountLabel = "Checking",
-        category = AccountCategory.CHECKING,
-        balanceCents = 100L,
-        provider = SyncProvider.PLAID,
-        connectionId = "plaid_chase",
-      )
     val organization =
       SettingsOrganization(
-        key = "conn:plaid_chase",
+        key = "institution:chase",
         connectionId = "plaid_chase",
         institutionId = "chase",
         institutionName = "Chase",
         provider = SyncProvider.PLAID,
         logoBase64 = null,
         logoUrl = null,
-        accountIds = listOf(account.id),
+        accountIds = listOf("plaid_checking"),
       )
     var linkTapped = false
 
@@ -111,10 +93,9 @@ class InstitutionEditSheetTest {
       RavenTheme {
         EditInstitutionSheet(
           organization = organization,
-          accounts = listOf(account),
           linkedAppName = null,
           onDismiss = {},
-          onUpdate = { _, _, _, _, _, _ -> },
+          onUpdate = { _, _, _, _, _ -> },
           onLinkApp = { linkTapped = true },
         )
       }

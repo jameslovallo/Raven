@@ -5,6 +5,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import com.example.data.model.AccountItem
+import com.example.data.model.InstitutionItem
 import com.example.data.model.LinkedConnection
 import java.io.File
 import java.nio.charset.StandardCharsets
@@ -45,8 +46,12 @@ class LocalVaultStorage(private val context: Context) {
       .getOrDefault(RavenConfigPayload(emptyList(), emptyList()))
   }
 
-  fun savePayload(accounts: List<AccountItem>, connections: List<LinkedConnection>) {
-    val yamlText = YamlCryptoEngine.encodeConfigYaml(accounts, connections)
+  fun savePayload(
+    accounts: List<AccountItem>,
+    connections: List<LinkedConnection>,
+    institutions: List<InstitutionItem>,
+  ) {
+    val yamlText = YamlCryptoEngine.encodeConfigYaml(accounts, connections, institutions = institutions)
     val key = getOrCreateKeystoreKey()
     val toWrite =
       if (key != null) {

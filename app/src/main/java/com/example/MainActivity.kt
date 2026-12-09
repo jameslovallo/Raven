@@ -20,7 +20,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.data.model.SyncProvider
 import com.example.core.PendingDriveAction
 import com.example.reminders.PaymentReminders
 import com.example.ui.RavenViewModel
@@ -123,7 +122,6 @@ class MainActivity : ComponentActivity() {
             onLaunchPlaidLink = viewModel::launchPlaidLink,
             onConnectSimpleFin = viewModel::connectSimpleFin,
             onRefreshLiveBalances = viewModel::refreshLiveBalances,
-            onAddManualAccount = viewModel::addManualAccount,
             onUpdateAccount = viewModel::updateAccount,
             onSetAccountHidden = viewModel::setAccountHidden,
             onRemoveOrganization = viewModel::removeOrganization,
@@ -145,18 +143,18 @@ class MainActivity : ComponentActivity() {
             onClearLinkedApp = viewModel::clearLinkedApps,
             onLoadInstalledApps = { cb -> viewModel.loadInstalledApps(context, cb) },
             onOpenManualBrowser = viewModel::openManualBrowser,
-            onSaveManualSettings = viewModel::updateManualAccountSettings,
+            onSaveAccountReminder = viewModel::updateAccountReminder,
             onImportExperianAccounts = viewModel::addExperianAccounts,
           )
           manualBrowserRequest?.takeIf { !uiState.isLoading }?.let { request ->
             key(request.accountId ?: "new_manual") {
               val account = request.accountId?.let { id -> uiState.accounts.firstOrNull { it.id == id } }
+              val institution =
+                account?.let { item -> uiState.institutions.firstOrNull { it.id == item.institutionId } }
               ManualBrowserScreen(
                 account = account,
-                manualAccounts = uiState.accounts.filter { it.provider == SyncProvider.MANUAL },
+                institution = institution,
                 onClose = viewModel::closeManualBrowser,
-                onCaptured = viewModel::saveManualCapture,
-                onBalanceDetected = viewModel::applyDetectedBalance,
               )
             }
           }

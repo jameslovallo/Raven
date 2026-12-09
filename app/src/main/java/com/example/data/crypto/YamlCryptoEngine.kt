@@ -3,9 +3,13 @@ package com.example.data.crypto
 import android.util.Base64
 import com.example.data.model.AccountCategory
 import com.example.data.model.AccountItem
+import com.example.data.model.InstitutionDestination
+import com.example.data.model.InstitutionItem
 import com.example.data.model.LinkedConnection
 import com.example.data.model.ReminderFrequency
 import com.example.data.model.SyncProvider
+import com.example.data.model.canonicalInstitutionId
+import com.example.data.manual.ExperianImportParser
 import java.nio.charset.StandardCharsets
 import java.security.SecureRandom
 import javax.crypto.Cipher
@@ -23,11 +27,14 @@ data class RavenConfigPayload(
   val connections: List<LinkedConnection> = emptyList(),
   val linkedApps: Map<String, String> = emptyMap(),
   val hasLinkedAppsSection: Boolean = false,
+  val institutions: List<InstitutionItem> = emptyList(),
+  val wasLegacySchema: Boolean = false,
 )
 
 object YamlCryptoEngine {
   private const val OUTER_FORMAT = "raven-encrypted-yaml-v1"
-  private const val INNER_SCHEMA = "raven-config-v1"
+  private const val INNER_SCHEMA = "raven-config-v2"
+  private const val LEGACY_SCHEMA = "raven-config-v1"
   private const val CIPHER_NAME = "AES-256-GCM"
   private const val KDF_NAME = "PBKDF2WithHmacSHA256"
   private const val DEFAULT_ITERATIONS = 120_000
@@ -41,14 +48,13 @@ object YamlCryptoEngine {
   fun encodeConfigYaml(
     accounts: List<AccountItem>,
     connections: List<LinkedConnection> = emptyList(),
-    linkedApps: Map<String, String> = emptyMap(),
+    institutions: List<InstitutionItem> = emptyList(),
   ): String {
     val accountMaps =
       accounts.map { account ->
         linkedMapOf<String, Any>(
           "id" to account.id,
           "institutionId" to account.institutionId,
-          "institutionName" to account.institutionName,
           "accountLabel" to account.accountLabel,
           "category" to account.category.name,
           "balanceCents" to account.balanceCents,
@@ -58,12 +64,7 @@ object YamlCryptoEngine {
           "provider" to account.provider.name,
           "connectionId" to (account.connectionId ?: ""),
           "externalAccountId" to (account.externalAccountId ?: ""),
-          "logoBase64" to (account.logoBase64 ?: ""),
-          "logoUrl" to (account.logoUrl ?: ""),
-          "logoAssetName" to (account.logoAssetName ?: ""),
           "isHidden" to account.isHidden,
-          "manualSourceUrl" to (account.manualSourceUrl ?: ""),
-          "balanceLocator" to (account.balanceLocator ?: ""),
           "paymentDayOfMonth" to (account.paymentDayOfMonth ?: 0),
           "reminderAnchorDate" to (account.reminderAnchorDate ?: ""),
           "reminderFrequency" to (account.reminderFrequency?.name ?: ""),
@@ -74,24 +75,48 @@ object YamlCryptoEngine {
         linkedMapOf<String, Any>(
           "id" to conn.id,
           "provider" to conn.provider.name,
-          "institutionId" to conn.institutionId,
-          "institutionName" to conn.institutionName,
+          "institutionId" to (conn.institutionId ?: ""),
+          "providerInstitutionId" to (conn.providerInstitutionId ?: ""),
           "credential" to conn.credential,
           "lastSyncedEpochMs" to conn.lastSyncedEpochMs,
-          "logoBase64" to (conn.logoBase64 ?: ""),
-          "logoUrl" to (conn.logoUrl ?: ""),
-          "logoAssetName" to (conn.logoAssetName ?: ""),
           "excludedExternalAccountIds" to conn.excludedExternalAccountIds,
           "permanentlyRemovedExternalAccountIds" to conn.permanentlyRemovedExternalAccountIds,
+        )
+      }
+    val institutionMaps =
+      institutions.map { institution ->
+        val destinationType: String
+        val destinationValue: String
+        when (val destination = institution.destination) {
+          InstitutionDestination.None -> {
+            destinationType = "NONE"
+            destinationValue = ""
+          }
+          is InstitutionDestination.App -> {
+            destinationType = "APP"
+            destinationValue = destination.packageName
+          }
+          is InstitutionDestination.Website -> {
+            destinationType = "WEBSITE"
+            destinationValue = destination.url
+          }
+        }
+        linkedMapOf<String, Any>(
+          "id" to institution.id,
+          "name" to institution.name,
+          "logoBase64" to (institution.logoBase64 ?: ""),
+          "logoUrl" to (institution.logoUrl ?: ""),
+          "logoAssetName" to (institution.logoAssetName ?: ""),
+          "destinationType" to destinationType,
+          "destinationValue" to destinationValue,
         )
       }
     val root =
       linkedMapOf<String, Any>(
         "schema" to INNER_SCHEMA,
-        "updatedAtEpochMs" to System.currentTimeMillis(),
         "accounts" to accountMaps,
         "connections" to connectionMaps,
-        "linkedApps" to linkedApps,
+        "institutions" to institutionMaps,
       )
     val options =
       DumperOptions().apply {
@@ -109,15 +134,57 @@ object YamlCryptoEngine {
       loader.load<Any?>(yamlText) as? Map<String, Any?>
         ?: throw IllegalArgumentException("Invalid YAML structure")
     val schema = parsed["schema"] as? String
-    if (schema != INNER_SCHEMA) {
+    if (schema != INNER_SCHEMA && schema != LEGACY_SCHEMA) {
       throw IllegalArgumentException("Unsupported Raven YAML schema: $schema")
     }
+    val isLegacy = schema == LEGACY_SCHEMA
     val rawAccounts = parsed["accounts"] as? List<Map<String, Any?>> ?: emptyList()
+    val legacyInstitutions = linkedMapOf<String, InstitutionItem>()
+    val legacyAccountInstitutionIds = mutableMapOf<String, String>()
     val accounts =
       rawAccounts.mapNotNull { entry ->
         val id = entry["id"]?.toString()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-        val institutionId = entry["institutionId"]?.toString() ?: "custom"
-        val institutionName = entry["institutionName"]?.toString() ?: "Institution"
+        val legacyName = entry["institutionName"]?.toString()?.ifBlank { null } ?: "Institution"
+        val legacySourceUrl = entry["manualSourceUrl"]?.toString()?.takeIf { it.isNotBlank() }
+        val isLegacyExperian = isLegacy && ExperianImportParser.isExperianReportUrl(legacySourceUrl)
+        val storedInstitutionId = entry["institutionId"]?.toString()?.takeIf { it.isNotBlank() }
+        val institutionId =
+          when {
+            isLegacyExperian && storedInstitutionId != null -> storedInstitutionId
+            isLegacy -> canonicalInstitutionId(legacyName)
+            else -> storedInstitutionId ?: "institution"
+          }
+        legacyAccountInstitutionIds[id] = institutionId
+        if (isLegacy) {
+          val legacyUrl = legacySourceUrl
+          val isExperian = ExperianImportParser.isExperianReportUrl(legacyUrl)
+          val oldInstitutionId = entry["institutionId"]?.toString().orEmpty()
+          val destination =
+            if (!isExperian && legacyUrl != null) InstitutionDestination.Website(legacyUrl)
+            else InstitutionDestination.None
+          val candidate =
+            InstitutionItem(
+              id = institutionId,
+              name = legacyName,
+              logoBase64 = entry["logoBase64"]?.toString()?.takeIf { it.isNotBlank() },
+              logoUrl = entry["logoUrl"]?.toString()?.takeIf { it.isNotBlank() },
+              logoAssetName = entry["logoAssetName"]?.toString()?.takeIf { it.isNotBlank() },
+              destination = destination,
+            )
+          val prior = legacyInstitutions[institutionId]
+          legacyInstitutions[institutionId] =
+            when {
+              prior == null -> candidate
+              prior.destination == InstitutionDestination.None && candidate.destination != InstitutionDestination.None ->
+                candidate.copy(
+                  logoBase64 = candidate.logoBase64 ?: prior.logoBase64,
+                  logoUrl = candidate.logoUrl ?: prior.logoUrl,
+                  logoAssetName = candidate.logoAssetName ?: prior.logoAssetName,
+                )
+              else -> prior
+            }
+          if (oldInstitutionId.isNotBlank()) legacyAccountInstitutionIds["legacy:$oldInstitutionId"] = institutionId
+        }
         val accountLabel = entry["accountLabel"]?.toString().orEmpty()
         val categoryName = entry["category"]?.toString() ?: AccountCategory.CHECKING.name
         val category =
@@ -129,12 +196,13 @@ object YamlCryptoEngine {
           (entry["updatedAtEpochMs"] as? Number)?.toLong() ?: System.currentTimeMillis()
         val providerName = entry["provider"]?.toString() ?: SyncProvider.MANUAL.name
         val provider =
-          runCatching { SyncProvider.valueOf(providerName) }.getOrDefault(SyncProvider.MANUAL)
+          when {
+            isLegacy && providerName == SyncProvider.MANUAL.name &&
+              ExperianImportParser.isExperianReportUrl(legacySourceUrl) -> SyncProvider.EXPERIAN
+            else -> runCatching { SyncProvider.valueOf(providerName) }.getOrDefault(SyncProvider.MANUAL)
+          }
         val connectionId = entry["connectionId"]?.toString()?.takeIf { it.isNotBlank() }
         val externalAccountId = entry["externalAccountId"]?.toString()?.takeIf { it.isNotBlank() }
-        val logoBase64 = entry["logoBase64"]?.toString()?.takeIf { it.isNotBlank() }
-        val logoUrl = entry["logoUrl"]?.toString()?.takeIf { it.isNotBlank() }
-        val logoAssetName = entry["logoAssetName"]?.toString()?.takeIf { it.isNotBlank() }
         val reminderFrequency =
           entry["reminderFrequency"]?.toString()?.takeIf { it.isNotBlank() }?.let {
             runCatching { ReminderFrequency.valueOf(it) }.getOrNull()
@@ -144,7 +212,6 @@ object YamlCryptoEngine {
         AccountItem(
           id = id,
           institutionId = institutionId,
-          institutionName = institutionName,
           accountLabel = accountLabel,
           category = category,
           balanceCents = balanceCents,
@@ -155,12 +222,7 @@ object YamlCryptoEngine {
           provider = provider,
           connectionId = connectionId,
           externalAccountId = externalAccountId,
-          logoBase64 = logoBase64,
-          logoUrl = logoUrl,
-          logoAssetName = logoAssetName,
           isHidden = entry["isHidden"] as? Boolean ?: false,
-          manualSourceUrl = entry["manualSourceUrl"]?.toString()?.takeIf { it.isNotBlank() },
-          balanceLocator = entry["balanceLocator"]?.toString()?.takeIf { it.isNotBlank() },
           paymentDayOfMonth = (entry["paymentDayOfMonth"] as? Number)?.toInt()?.takeIf { it in 1..31 },
           reminderAnchorDate = reminderAnchorDate,
           reminderFrequency = reminderFrequency,
@@ -176,13 +238,43 @@ object YamlCryptoEngine {
           ?: return@mapNotNull null
         val credential = entry["credential"]?.toString()?.takeIf { it.isNotBlank() }
           ?: return@mapNotNull null
-        val institutionId = entry["institutionId"]?.toString() ?: "custom"
-        val institutionName = entry["institutionName"]?.toString() ?: "Institution"
+        val legacyName = entry["institutionName"]?.toString()?.ifBlank { null }
+        val institutionId =
+          when {
+            isLegacy && provider != SyncProvider.PLAID -> null
+            isLegacy ->
+              accounts.firstOrNull { it.connectionId == id }?.institutionId
+                ?: legacyName?.let(::canonicalInstitutionId)
+            else -> entry["institutionId"]?.toString()?.takeIf { it.isNotBlank() }
+          }
+        val providerInstitutionId =
+          entry["providerInstitutionId"]?.toString()?.takeIf { it.isNotBlank() }
+            ?: if (isLegacy && provider == SyncProvider.PLAID) {
+              entry["institutionId"]?.toString()?.takeIf { it.isNotBlank() }
+            } else {
+              null
+            }
+        if (isLegacy && provider == SyncProvider.PLAID && institutionId != null && legacyName != null) {
+          val prior = legacyInstitutions[institutionId]
+          legacyInstitutions[institutionId] =
+            if (prior == null) {
+              InstitutionItem(
+                id = institutionId,
+                name = legacyName,
+                logoBase64 = entry["logoBase64"]?.toString()?.takeIf { it.isNotBlank() },
+                logoUrl = entry["logoUrl"]?.toString()?.takeIf { it.isNotBlank() },
+                logoAssetName = entry["logoAssetName"]?.toString()?.takeIf { it.isNotBlank() },
+              )
+            } else {
+              prior.copy(
+                logoBase64 = prior.logoBase64 ?: entry["logoBase64"]?.toString()?.takeIf { it.isNotBlank() },
+                logoUrl = prior.logoUrl ?: entry["logoUrl"]?.toString()?.takeIf { it.isNotBlank() },
+                logoAssetName = prior.logoAssetName ?: entry["logoAssetName"]?.toString()?.takeIf { it.isNotBlank() },
+              )
+            }
+        }
         val lastSynced =
           (entry["lastSyncedEpochMs"] as? Number)?.toLong() ?: System.currentTimeMillis()
-        val logoBase64 = entry["logoBase64"]?.toString()?.takeIf { it.isNotBlank() }
-        val logoUrl = entry["logoUrl"]?.toString()?.takeIf { it.isNotBlank() }
-        val logoAssetName = entry["logoAssetName"]?.toString()?.takeIf { it.isNotBlank() }
         val excluded =
           (entry["excludedExternalAccountIds"] as? List<*>)
             ?.mapNotNull { it?.toString()?.takeIf { value -> value.isNotBlank() } }
@@ -195,12 +287,9 @@ object YamlCryptoEngine {
           id = id,
           provider = provider,
           institutionId = institutionId,
-          institutionName = institutionName,
+          providerInstitutionId = providerInstitutionId,
           credential = credential,
           lastSyncedEpochMs = lastSynced,
-          logoBase64 = logoBase64,
-          logoUrl = logoUrl,
-          logoAssetName = logoAssetName,
           excludedExternalAccountIds = excluded,
           permanentlyRemovedExternalAccountIds = permanentlyRemoved,
         )
@@ -219,11 +308,68 @@ object YamlCryptoEngine {
         ?.toMap()
         .orEmpty()
 
+    val rawInstitutions = parsed["institutions"] as? List<Map<String, Any?>> ?: emptyList()
+    val decodedInstitutions =
+      rawInstitutions.mapNotNull { entry ->
+        val id = entry["id"]?.toString()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        val name = entry["name"]?.toString()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        val destinationValue = entry["destinationValue"]?.toString().orEmpty()
+        val destination =
+          when (entry["destinationType"]?.toString()) {
+            "APP" -> destinationValue.takeIf { it.isNotBlank() }?.let { InstitutionDestination.App(it) }
+            "WEBSITE" -> destinationValue.takeIf { it.isNotBlank() }?.let { InstitutionDestination.Website(it) }
+            else -> null
+          } ?: InstitutionDestination.None
+        InstitutionItem(
+          id = id,
+          name = name,
+          logoBase64 = entry["logoBase64"]?.toString()?.takeIf { it.isNotBlank() },
+          logoUrl = entry["logoUrl"]?.toString()?.takeIf { it.isNotBlank() },
+          logoAssetName = entry["logoAssetName"]?.toString()?.takeIf { it.isNotBlank() },
+          destination = destination,
+        )
+      }
+
+    val institutionsById =
+      (if (isLegacy) legacyInstitutions.values else decodedInstitutions).associateBy { it.id }.toMutableMap()
+    accounts.forEach { account ->
+      if (account.institutionId !in institutionsById) {
+        val brand = com.example.data.model.InstitutionCatalog.findById(account.institutionId)
+        institutionsById[account.institutionId] =
+          InstitutionItem(
+            id = account.institutionId,
+            name = brand?.name ?: account.institutionId.removePrefix("custom-").replace('-', ' ')
+              .replaceFirstChar { it.uppercase() },
+          )
+      }
+    }
+    val institutionsWithDestinations =
+      institutionsById.map { (id, institution) ->
+        val legacyId =
+          legacyAccountInstitutionIds.entries
+            .firstOrNull { (key, mappedId) -> key.startsWith("legacy:") && mappedId == id }
+            ?.key
+            ?.removePrefix("legacy:")
+        val linkedPackage =
+          linkedApps[id]
+            ?: legacyId?.let(linkedApps::get)
+            ?: accounts.firstNotNullOfOrNull { account ->
+              linkedApps[account.id]?.takeIf { account.institutionId == id }
+            }
+        if (institution.destination == InstitutionDestination.None && !linkedPackage.isNullOrBlank()) {
+          institution.copy(destination = InstitutionDestination.App(linkedPackage))
+        } else {
+          institution
+        }
+      }
+
     return RavenConfigPayload(
       accounts = accounts,
       connections = connections,
+      institutions = institutionsWithDestinations,
       linkedApps = linkedApps,
       hasLinkedAppsSection = hasLinkedAppsSection,
+      wasLegacySchema = isLegacy,
     )
   }
 
@@ -231,10 +377,11 @@ object YamlCryptoEngine {
     accounts: List<AccountItem>,
     passphrase: CharArray,
     connections: List<LinkedConnection> = emptyList(),
-    linkedApps: Map<String, String> = emptyMap(),
+    institutions: List<InstitutionItem> = emptyList(),
   ): String {
     require(passphrase.isNotEmpty()) { "Sync passphrase cannot be empty" }
-    val plaintext = encodeConfigYaml(accounts, connections, linkedApps).toByteArray(StandardCharsets.UTF_8)
+    val plaintext =
+      encodeConfigYaml(accounts, connections, institutions).toByteArray(StandardCharsets.UTF_8)
     val salt = ByteArray(SALT_BYTES).also { secureRandom.nextBytes(it) }
     val iv = ByteArray(IV_BYTES).also { secureRandom.nextBytes(it) }
     val key = deriveKey(passphrase, salt, DEFAULT_ITERATIONS)

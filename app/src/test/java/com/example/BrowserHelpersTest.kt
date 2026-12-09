@@ -17,13 +17,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
-import com.example.data.model.AccountCategory
-import com.example.data.model.AccountItem
 import com.example.data.model.ReminderFrequency
-import com.example.data.model.SyncProvider
 import com.example.data.model.institutionIconUrl
 import com.example.ui.browser.ExperianImportScreen
-import com.example.ui.browser.ManualBrowserScreen
 import com.example.ui.browser.SecureWebViewClient
 import com.example.ui.browser.createSecureWebView
 import com.example.ui.browser.extractSimpleFinSetupToken
@@ -165,7 +161,6 @@ class BrowserHelpersTest {
           onDismiss = { dismissed = true },
           onLaunchPlaidLink = {},
           onConnectSimpleFin = {},
-          onCreateManualAccount = { _, _, _, _, _, _, _ -> },
           onStartExperianImport = { startedImport = true },
         )
       }
@@ -179,75 +174,22 @@ class BrowserHelpersTest {
   }
 
   @Test
-  fun `custom manual setup completes institution and account steps before opening browser`() {
-    var createdUrl: String? = null
-    var createdLabel: String? = null
-    var createdAccount by mutableStateOf<AccountItem?>(null)
-    var closed = false
-
+  fun `account chooser omits custom account setup`() {
     composeTestRule.setContent {
       RavenTheme {
-        if (createdAccount == null) {
-          AddAccountSheet(
-            isSyncing = false,
-            onDismiss = {},
-            onLaunchPlaidLink = {},
-            onConnectSimpleFin = {},
-            onCreateManualAccount = { title, accountLabel, category, _, url, date, freq ->
-              createdUrl = url
-              createdLabel = accountLabel
-              createdAccount =
-                AccountItem(
-                  id = "aidvantage_1",
-                  institutionId = "aidvantage",
-                  institutionName = title,
-                  accountLabel = accountLabel,
-                  category = category,
-                  balanceCents = 0L,
-                  provider = SyncProvider.MANUAL,
-                  manualSourceUrl = url,
-                  reminderAnchorDate = date?.toString(),
-                  reminderFrequency = freq,
-                )
-            },
-          )
-        } else if (!closed) {
-          ManualBrowserScreen(
-            account = createdAccount,
-            manualAccounts = listOf(createdAccount!!),
-            onClose = { closed = true },
-            onCaptured = {},
-            onBalanceDetected = { _, _ -> },
-          )
-        }
+        AddAccountSheet(
+          isSyncing = false,
+          onDismiss = {},
+          onLaunchPlaidLink = {},
+          onConnectSimpleFin = {},
+        )
       }
     }
 
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("connect_choice_manual").performClick()
-    composeTestRule.waitForIdle()
-
-    composeTestRule.onNodeWithTag("manual_institution_name").performScrollTo().performTextInput("Aidvantage")
-    composeTestRule.onNodeWithTag("manual_institution_website").performScrollTo().performTextInput(aidvantageUrl)
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("manual_institution_continue").performScrollTo().performClick()
-    composeTestRule.onNodeWithTag("manual_account_label").performScrollTo().performTextInput("Loan")
-    composeTestRule.waitForIdle()
-
-    composeTestRule.onNodeWithTag("manual_account_continue").performScrollTo().performClick()
-    composeTestRule.waitForIdle()
-
-    assertEquals(aidvantageUrl, createdUrl)
-    assertEquals("Loan", createdLabel)
-    composeTestRule.onNodeWithTag("browser_url_bar").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("manual_browser_webview").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("browser_navigation_controls").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("browser_close").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("browser_magic_wand").assertIsDisplayed()
-
-    composeTestRule.onNodeWithTag("browser_close").performClick()
-    composeTestRule.waitForIdle()
-    assertTrue(closed)
+    composeTestRule.onNodeWithTag("connect_choice_plaid").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("connect_choice_simplefin").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("connect_choice_experian").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("connect_choice_manual").assertDoesNotExist()
   }
 
   @Test
@@ -258,6 +200,7 @@ class BrowserHelpersTest {
       RavenTheme(darkTheme = true, dynamicColor = false) {
         ExperianImportScreen(
           existingAccounts = emptyList(),
+          institutions = emptyList(),
           onClose = { closed = true },
           onImport = { _ -> },
         )

@@ -1,25 +1,24 @@
 package com.example
 
-import com.example.core.AccountEditLogic
 import com.example.core.OrganizationLogic
 import com.example.data.model.AccountCategory
 import com.example.data.model.AccountItem
+import com.example.data.model.InstitutionDestination
+import com.example.data.model.InstitutionItem
 import com.example.data.model.LinkedConnection
 import com.example.data.model.SyncProvider
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 class OrganizationLogicTest {
 
   @Test
-  fun `renameOrganization updates all matching sub-accounts and connection`() {
+  fun `renameOrganization changes the shared institution record`() {
     val conn =
       LinkedConnection(
         id = "plaid_1",
         provider = SyncProvider.PLAID,
         institutionId = "chase",
-        institutionName = "Chase",
         credential = "token",
       )
     val accounts =
@@ -27,7 +26,6 @@ class OrganizationLogicTest {
         AccountItem(
           id = "a1",
           institutionId = "chase",
-          institutionName = "Chase",
           accountLabel = "Checking",
           category = AccountCategory.CHECKING,
           balanceCents = 1000L,
@@ -37,7 +35,6 @@ class OrganizationLogicTest {
         AccountItem(
           id = "a2",
           institutionId = "chase",
-          institutionName = "Chase",
           accountLabel = "Sapphire",
           category = AccountCategory.CREDIT_CARDS,
           balanceCents = 2500L,
@@ -47,7 +44,6 @@ class OrganizationLogicTest {
         AccountItem(
           id = "m1",
           institutionId = "custom",
-          institutionName = "Other Bank",
           category = AccountCategory.SAVINGS,
           balanceCents = 500L,
         ),
@@ -57,26 +53,25 @@ class OrganizationLogicTest {
       OrganizationLogic.renameOrganization(
         accounts = accounts,
         connections = listOf(conn),
+        institutions = listOf(InstitutionItem("chase", "Chase"), InstitutionItem("custom", "Other Bank")),
         connectionId = "plaid_1",
         institutionId = "chase",
         oldInstitutionName = "Chase",
         newInstitutionName = "JPMorgan Chase",
       )
 
-    assertEquals("JPMorgan Chase", renamed.updatedAccounts[0].institutionName)
-    assertEquals("JPMorgan Chase", renamed.updatedAccounts[1].institutionName)
-    assertEquals("Other Bank", renamed.updatedAccounts[2].institutionName)
-    assertEquals("JPMorgan Chase", renamed.updatedConnections.single().institutionName)
+    assertEquals(listOf("JPMorgan Chase", "Other Bank"), renamed.updatedInstitutions.map { it.name })
+    assertEquals(accounts, renamed.updatedAccounts)
+    assertEquals(listOf(conn), renamed.updatedConnections)
   }
 
   @Test
-  fun `institution configuration updates all linked accounts and provider connection`() {
+  fun `institution configuration updates shared institution metadata only`() {
     val connection =
       LinkedConnection(
         id = "plaid_1",
         provider = SyncProvider.PLAID,
         institutionId = "chase",
-        institutionName = "Chase",
         credential = "token",
       )
     val accounts =
@@ -84,7 +79,6 @@ class OrganizationLogicTest {
         AccountItem(
           id = "visible",
           institutionId = "chase",
-          institutionName = "Chase",
           accountLabel = "Checking",
           category = AccountCategory.CHECKING,
           balanceCents = 100L,
@@ -94,7 +88,6 @@ class OrganizationLogicTest {
         AccountItem(
           id = "hidden",
           institutionId = "chase",
-          institutionName = "Chase",
           accountLabel = "Savings",
           category = AccountCategory.SAVINGS,
           balanceCents = 200L,
@@ -103,86 +96,87 @@ class OrganizationLogicTest {
           isHidden = true,
         ),
       )
-    val organization = OrganizationLogic.buildSettingsOrganizations(accounts, listOf(connection)).single()
+    val institutions = listOf(InstitutionItem("chase", "Chase"))
+    val organization = OrganizationLogic.buildSettingsOrganizations(accounts, listOf(connection), institutions).single()
 
     val updated =
       OrganizationLogic.updateInstitutionConfiguration(
         accounts = accounts,
         connections = listOf(connection),
+        institutions = institutions,
         organization = organization,
         newInstitutionName = "My Chase",
         newLogoAssetName = "custom.png",
         updateLogo = true,
-        updateWebsite = false,
-        websiteUrl = null,
+        destination = InstitutionDestination.None,
       )
 
-    assertEquals(listOf("My Chase", "My Chase"), updated.updatedAccounts.map { it.institutionName })
-    assertEquals(listOf("custom.png", "custom.png"), updated.updatedAccounts.map { it.logoAssetName })
+    assertEquals("My Chase", updated.updatedInstitutions.single().name)
+    assertEquals("custom.png", updated.updatedInstitutions.single().logoAssetName)
+    assertEquals(InstitutionDestination.None, updated.updatedInstitutions.single().destination)
     assertEquals(listOf(false, true), updated.updatedAccounts.map { it.isHidden })
-    assertEquals("My Chase", updated.updatedConnections.single().institutionName)
-    assertEquals("custom.png", updated.updatedConnections.single().logoAssetName)
     assertEquals(accounts.map { it.updatedAtEpochMs }, updated.updatedAccounts.map { it.updatedAtEpochMs })
   }
 
   @Test
-  fun `custom institution updates URL and shared image while clearing stale locators`() {
+  fun `institution settings update its image and website without changing accounts`() {
     val accounts =
       listOf(
         AccountItem(
           id = "custom_checking",
           institutionId = "custom",
-          institutionName = "Old Credit Union",
           accountLabel = "Checking",
           category = AccountCategory.CHECKING,
           balanceCents = 100L,
-          manualSourceUrl = "https://old.example.com",
-          balanceLocator = "old-locator",
-          logoAssetName = "old.png",
         ),
         AccountItem(
           id = "custom_savings",
           institutionId = "custom",
-          institutionName = "Old Credit Union",
           accountLabel = "Savings",
           category = AccountCategory.SAVINGS,
           balanceCents = 200L,
-          manualSourceUrl = "https://old.example.com",
-          logoAssetName = "old.png",
         ),
       )
-    val organization = OrganizationLogic.buildSettingsOrganizations(accounts, emptyList()).single()
+    val institutions =
+      listOf(
+        InstitutionItem(
+          "custom",
+          "Old Credit Union",
+          logoAssetName = "old.png",
+          destination = InstitutionDestination.Website("https://old.example.com"),
+        )
+      )
+    val organization = OrganizationLogic.buildSettingsOrganizations(accounts, emptyList(), institutions).single()
 
     val updated =
       OrganizationLogic.updateInstitutionConfiguration(
         accounts = accounts,
         connections = emptyList(),
+        institutions = institutions,
         organization = organization,
         newInstitutionName = "New Credit Union",
         newLogoAssetName = "new.png",
         updateLogo = true,
-        updateWebsite = true,
-        websiteUrl = "https://new.example.com/login",
+        destination = InstitutionDestination.Website("https://new.example.com/login"),
       )
 
-    assertEquals(listOf("New Credit Union", "New Credit Union"), updated.updatedAccounts.map { it.institutionName })
-    assertEquals(listOf("new.png", "new.png"), updated.updatedAccounts.map { it.logoAssetName })
+    assertEquals("New Credit Union", updated.updatedInstitutions.single().name)
+    assertEquals("new.png", updated.updatedInstitutions.single().logoAssetName)
     assertEquals(
-      listOf("https://new.example.com/login", "https://new.example.com/login"),
-      updated.updatedAccounts.map { it.manualSourceUrl },
+      InstitutionDestination.Website("https://new.example.com/login"),
+      updated.updatedInstitutions.single().destination,
     )
-    assertNull(updated.updatedAccounts.first().balanceLocator)
+    assertEquals(accounts, updated.updatedAccounts)
     assertEquals(accounts.map { it.updatedAtEpochMs }, updated.updatedAccounts.map { it.updatedAtEpochMs })
   }
 
   @Test
-  fun `removeOrganization removes matching accounts and connection`() {
+  fun `removing one institution preserves its shared SimpleFIN connection`() {
     val conn =
       LinkedConnection(
         id = "sf_1",
         provider = SyncProvider.SIMPLEFIN,
         institutionId = "custom",
-        institutionName = "Alpha CU",
         credential = "url",
       )
     val accounts =
@@ -190,7 +184,6 @@ class OrganizationLogicTest {
         AccountItem(
           id = "a1",
           institutionId = "custom",
-          institutionName = "Alpha CU",
           category = AccountCategory.CHECKING,
           balanceCents = 100L,
           provider = SyncProvider.SIMPLEFIN,
@@ -199,8 +192,7 @@ class OrganizationLogicTest {
         ),
         AccountItem(
           id = "a2",
-          institutionId = "custom",
-          institutionName = "Beta Bank",
+          institutionId = "beta",
           category = AccountCategory.SAVINGS,
           balanceCents = 200L,
           provider = SyncProvider.SIMPLEFIN,
@@ -213,6 +205,7 @@ class OrganizationLogicTest {
       OrganizationLogic.removeOrganization(
         accounts = accounts,
         connections = listOf(conn),
+        institutions = listOf(InstitutionItem("custom", "Alpha CU"), InstitutionItem("beta", "Beta Bank")),
         connectionId = "sf_1",
         institutionId = "custom",
         institutionName = "Alpha CU",
@@ -220,14 +213,9 @@ class OrganizationLogicTest {
 
     assertEquals(listOf("a2"), removed.remainingAccounts.map { it.id })
     assertEquals(setOf("a1"), removed.removedAccountIds)
+    assertEquals(listOf("sf_1"), removed.remainingConnections.map { it.id })
     assertEquals(listOf("ext_1"), removed.remainingConnections.single().permanentlyRemovedExternalAccountIds)
+    assertEquals(listOf("beta"), removed.remainingInstitutions.map { it.id })
   }
 
-  @Test
-  fun `parseDollarsToCents validates non-negative amounts`() {
-    assertEquals(12345L, AccountEditLogic.parseDollarsToCents("123.45"))
-    assertEquals(0L, AccountEditLogic.parseDollarsToCents("0"))
-    assertNull(AccountEditLogic.parseDollarsToCents("-5.00"))
-    assertNull(AccountEditLogic.parseDollarsToCents(""))
-  }
 }

@@ -42,6 +42,7 @@ import com.example.BuildConfig
 import com.example.core.OrganizationLogic
 import com.example.core.SettingsOrganization
 import com.example.data.model.AccountItem
+import com.example.data.model.InstitutionItem
 import com.example.data.model.LinkedConnection
 import com.example.data.model.SyncMetadata
 import com.example.ui.components.CrossDeviceSyncSection
@@ -60,6 +61,7 @@ private enum class PendingSyncSetupTarget {
 fun SettingsScreen(
   accounts: List<AccountItem>,
   connections: List<LinkedConnection>,
+  institutions: List<InstitutionItem>,
   syncMetadata: SyncMetadata,
   savedPassphraseHint: String,
   isSyncing: Boolean,
@@ -78,8 +80,8 @@ fun SettingsScreen(
   var pendingRemovalOrg by remember { mutableStateOf<SettingsOrganization?>(null) }
 
   val organizations =
-    remember(accounts, connections) {
-      OrganizationLogic.buildSettingsOrganizations(accounts, connections)
+    remember(accounts, connections, institutions) {
+      OrganizationLogic.buildSettingsOrganizations(accounts, connections, institutions)
     }
 
 

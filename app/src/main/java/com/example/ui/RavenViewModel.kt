@@ -16,7 +16,8 @@ import com.example.data.model.AccountCategory
 import com.example.data.model.AccountItem
 import com.example.data.model.CategoryGroup
 import com.example.data.model.DashboardSection
-import com.example.data.model.InstitutionCatalog
+import com.example.data.model.InstitutionDestination
+import com.example.data.model.InstitutionItem
 import com.example.data.model.LinkedConnection
 import com.example.data.model.ReminderFrequency
 import com.example.data.model.SyncMetadata
@@ -24,16 +25,13 @@ import com.example.data.model.computeNetBalanceCents
 import com.example.data.model.computeTotalAssetsCents
 import com.example.data.model.computeTotalDebtsCents
 import com.example.data.model.groupAccountsByCategory
-import com.example.data.model.institutionIconUrl
 import com.example.data.model.visibleOnly
 import com.example.data.manual.ExperianAccountDraft
 import com.example.data.repository.RavenRepository
 import com.example.data.sync.GoogleDriveAppDataSyncManager
 import com.example.data.sync.PlaidProductFocus
 import com.example.reminders.PaymentReminders
-import com.example.ui.browser.ManualCapture
 import com.example.ui.components.AppInfo
-import com.example.ui.components.NO_LINKED_APP
 import com.example.ui.components.getInstalledLauncherApps
 import com.example.ui.components.inferAppForInstitution
 import com.example.ui.components.launchApp
@@ -54,6 +52,7 @@ import kotlinx.coroutines.withContext
 data class RavenUiState(
   val isLoading: Boolean = true,
   val accounts: List<AccountItem> = emptyList(),
+  val institutions: List<InstitutionItem> = emptyList(),
   val connections: List<LinkedConnection> = emptyList(),
   val categoryGroups: List<CategoryGroup> = emptyList(),
   val selectedSection: DashboardSection = DashboardSection.BANKING,
@@ -72,7 +71,7 @@ data class RavenUiState(
   val linkedApps: Map<String, String> = emptyMap(),
 )
 
-/** Request to show the manual-account browser. [accountId] null = set up a new manual account. */
+/** Request to open an institution website in the in-app browser. */
 data class ManualBrowserRequest(val accountId: String?)
 
 class RavenViewModel(application: Application) : AndroidViewModel(application) {
@@ -82,6 +81,7 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
   private val accountWriteMutex = Mutex()
 
   private val accountsFlow = MutableStateFlow<List<AccountItem>>(emptyList())
+  private val institutionsFlow = MutableStateFlow<List<InstitutionItem>>(emptyList())
   private val connectionsFlow = MutableStateFlow<List<LinkedConnection>>(emptyList())
   private val loadingFlow = MutableStateFlow(true)
   private val syncingFlow = MutableStateFlow(false)
@@ -103,6 +103,7 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
     combine(
         loadingFlow,
         accountsFlow,
+        institutionsFlow,
         connectionsFlow,
         repository.syncMetadataFlow,
         syncingFlow,
@@ -113,30 +114,37 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
         plaidLinkTokenFlow,
         passphraseHintFlow,
         selectedSectionFlow,
-        repository.linkedAppsFlow,
       ) { values ->
         val loading = values[0] as Boolean
         @Suppress("UNCHECKED_CAST")
         val accounts = values[1] as List<AccountItem>
         @Suppress("UNCHECKED_CAST")
-        val connections = values[2] as List<LinkedConnection>
-        val syncMeta = values[3] as SyncMetadata
-        val syncing = values[4] as Boolean
-        val refreshing = values[5] as Boolean
-        val status = values[6] as String?
-        val error = values[7] as String?
-        val resolution = values[8] as AuthorizationResult?
-        val plaidToken = values[9] as String?
-        val passphrase = values[10] as String
-        val selectedSection = values[11] as DashboardSection
+        val institutions = values[2] as List<InstitutionItem>
         @Suppress("UNCHECKED_CAST")
-        val linkedApps = values[12] as Map<String, String>
+        val connections = values[3] as List<LinkedConnection>
+        val syncMeta = values[4] as SyncMetadata
+        val syncing = values[5] as Boolean
+        val refreshing = values[6] as Boolean
+        val status = values[7] as String?
+        val error = values[8] as String?
+        val resolution = values[9] as AuthorizationResult?
+        val plaidToken = values[10] as String?
+        val passphrase = values[11] as String
+        val selectedSection = values[12] as DashboardSection
+        val linkedApps =
+          institutions.flatMap { institution ->
+            val packageName =
+              (institution.destination as? InstitutionDestination.App)?.packageName
+                ?: return@flatMap emptyList()
+            accounts.filter { it.institutionId == institution.id }.map { it.id to packageName }
+          }.toMap()
 
         val visibleAccounts = accounts.visibleOnly()
 
         RavenUiState(
           isLoading = loading,
           accounts = accounts,
+          institutions = institutions,
           connections = connections,
           categoryGroups = groupAccountsByCategory(visibleAccounts),
           selectedSection = selectedSection,
@@ -167,10 +175,30 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
       val savedPass = repository.getSavedPassphrase().orEmpty()
       repository.migrateLinkedAppsToAccounts(payload.accounts)
       accountsFlow.value = payload.accounts
+      val legacyLinks = repository.linkedAppsFlow.first()
+      institutionsFlow.value =
+        payload.institutions.map { institution ->
+          if (institution.destination != InstitutionDestination.None) return@map institution
+          val packageName =
+            legacyLinks[institution.id]
+              ?: payload.linkedApps[institution.id]
+              ?: payload.accounts
+                .filter { it.institutionId == institution.id }
+                .firstNotNullOfOrNull { legacyLinks[it.id] }
+              ?: payload.accounts
+                .filter { it.institutionId == institution.id }
+                .firstNotNullOfOrNull { payload.linkedApps[it.id] }
+          if (packageName.isNullOrBlank()) institution
+          else institution.copy(destination = InstitutionDestination.App(packageName))
+        }
       connectionsFlow.value = payload.connections
+      if (payload.wasLegacySchema || institutionsFlow.value != payload.institutions) {
+        repository.savePayload(payload.accounts, payload.connections, institutionsFlow.value)
+      }
+      repository.saveLinkedApps(emptyMap())
       passphraseHintFlow.value = savedPass
       loadingFlow.value = false
-      PaymentReminders.syncAll(getApplication(), payload.accounts)
+      PaymentReminders.syncAll(getApplication(), payload.accounts, institutionsFlow.value)
     }
   }
 
@@ -207,26 +235,24 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
     onShowAppPicker: (List<AppInfo>) -> Unit,
   ) {
     viewModelScope.launch {
-      val links = uiState.value.linkedApps
-      val linked = accountIds.mapNotNull { links[it]?.takeIf { pkg -> pkg.isNotBlank() } }.distinct()
-      val allCleared = accountIds.all { links[it] == NO_LINKED_APP }
-      when {
-        linked.isNotEmpty() -> {
-          if (linked.any { launchApp(context, it) }) return@launch
+      val institutionId = accountsFlow.value.firstOrNull { it.id in accountIds }?.institutionId ?: return@launch
+      val currentInstitution = institutionsFlow.value.firstOrNull { it.id == institutionId }
+      when (val destination = currentInstitution?.destination) {
+        is InstitutionDestination.App -> {
+          if (launchApp(context, destination.packageName)) return@launch
           statusFlow.value = "The app linked to $institutionName isn't available anymore. Pick another."
         }
-        allCleared -> Unit
-        else -> {
+        InstitutionDestination.None, null -> {
           val inferred =
             withContext(Dispatchers.Default) {
               inferAppForInstitution(context, institutionName, domain)
             }
           if (inferred != null) {
-            val unset = accountIds.filter { links[it] == null }
-            repository.saveLinkedApps(links + unset.associateWith { inferred })
+            saveInstitutionDestination(institutionId, InstitutionDestination.App(inferred))
             if (launchApp(context, inferred)) return@launch
           }
         }
+        is InstitutionDestination.Website -> openManualBrowser(accountIds.firstOrNull())
       }
       onShowAppPicker(withContext(Dispatchers.Default) { getInstalledLauncherApps(context) })
     }
@@ -245,55 +271,31 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
     launch: Boolean = true,
   ) {
     viewModelScope.launch {
-      repository.saveLinkedApps(
-        uiState.value.linkedApps + accountIds.associateWith { packageName }
-      )
+      val institutionId = accountsFlow.value.firstOrNull { it.id in accountIds }?.institutionId ?: return@launch
+      saveInstitutionDestination(institutionId, InstitutionDestination.App(packageName))
       if (launch) launchApp(context, packageName)
     }
   }
 
   fun clearLinkedApps(accountIds: List<String>) {
     viewModelScope.launch {
-      repository.saveLinkedApps(
-        uiState.value.linkedApps + accountIds.associateWith { NO_LINKED_APP }
-      )
+      val institutionId = accountsFlow.value.firstOrNull { it.id in accountIds }?.institutionId ?: return@launch
+      saveInstitutionDestination(institutionId, InstitutionDestination.None)
     }
   }
 
-  fun addManualAccount(
-    title: String,
-    accountLabel: String,
-    category: AccountCategory,
-    imageUri: Uri? = null,
-    websiteUrl: String? = null,
-    reminderDate: LocalDate? = null,
-    reminderFrequency: ReminderFrequency? = null,
+  private suspend fun saveInstitutionDestination(
+    institutionId: String,
+    destination: InstitutionDestination,
   ) {
-    viewModelScope.launch {
-      val assetSaveResult = imageUri?.let { uri -> repository.savePickedAsset(uri) }
-      val savedAssetName = assetSaveResult?.getOrNull()
-      if (imageUri != null && savedAssetName == null) {
-        statusFlow.value = assetSaveResult?.exceptionOrNull()?.message ?: "Unable to save institution image"
-        return@launch
+    val updated =
+      institutionsFlow.value.map { institution ->
+        if (institution.id == institutionId) institution.copy(destination = destination) else institution
       }
-      val newAccount =
-        AccountEditLogic.createManualAccount(
-          title = title,
-          category = category,
-          accountLabel = accountLabel,
-          logoAssetName = savedAssetName,
-          websiteUrl = websiteUrl,
-          reminderDate = reminderDate,
-          reminderFrequency = reminderFrequency,
-        )
-      val updated = accountsFlow.value + newAccount
-      accountsFlow.value = updated
-      repository.savePayload(updated, connectionsFlow.value)
-      PaymentReminders.schedule(getApplication(), newAccount)
-      statusFlow.value = "Added ${newAccount.institutionName}. Sign in to read the balance."
-      manualBrowserFlow.value = ManualBrowserRequest(newAccount.id)
-    }
+    institutionsFlow.value = updated
+    repository.savePayload(accountsFlow.value, connectionsFlow.value, updated)
   }
+
 
   fun addExperianAccounts(drafts: List<ExperianAccountDraft>) {
     val validDrafts = drafts.filter { it.institutionName.isNotBlank() && it.balanceCents >= 0L }
@@ -315,6 +317,7 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
             syncCoordinator.syncExperianReportAccounts(
               currentAccounts = accountsFlow.value,
               currentConnections = connectionsFlow.value,
+              currentInstitutions = institutionsFlow.value,
               importedAccounts = imported,
             )
           )
@@ -330,7 +333,6 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
     institutionName: String,
     accountLabel: String,
     category: AccountCategory,
-    balanceCents: Long,
   ) {
     viewModelScope.launch {
       accountWriteMutex.withLock {
@@ -338,13 +340,20 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
           AccountEditLogic.updateAccountDetails(
             accounts = accountsFlow.value,
             accountId = accountId,
-            institutionName = institutionName,
             accountLabel = accountLabel,
             category = category,
-            balanceCents = balanceCents,
           )
+        val updatedInstitutions =
+          institutionsFlow.value.map { institution ->
+            if (institution.id == accountsFlow.value.firstOrNull { it.id == accountId }?.institutionId) {
+              institution.copy(name = institutionName.trim().ifBlank { institution.name })
+            } else {
+              institution
+            }
+          }
         accountsFlow.value = updated
-        repository.savePayload(updated, connectionsFlow.value)
+        institutionsFlow.value = updatedInstitutions
+        repository.savePayload(updated, connectionsFlow.value, updatedInstitutions)
         statusFlow.value = "Updated account"
       }
     }
@@ -358,7 +367,7 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
             if (item.id == accountId) item.copy(isHidden = hidden) else item
           }
         accountsFlow.value = updated
-        repository.savePayload(updated, connectionsFlow.value)
+        repository.savePayload(updated, connectionsFlow.value, institutionsFlow.value)
         statusFlow.value = if (hidden) "Account hidden from overview" else "Account shown on overview"
       }
     }
@@ -373,20 +382,17 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
       val result =
         OrganizationLogic.removeOrganization(
           accounts = accountsFlow.value,
+          institutions = institutionsFlow.value,
           connections = connectionsFlow.value,
           connectionId = connectionId,
           institutionId = institutionId,
           institutionName = institutionName,
         )
       result.removedAccountIds.forEach { PaymentReminders.cancel(getApplication(), it) }
-      val currentLinks = uiState.value.linkedApps
-      val updatedLinks = currentLinks.filterKeys { it !in result.removedAccountIds }
-      if (updatedLinks != currentLinks) {
-        repository.saveLinkedApps(updatedLinks)
-      }
       accountsFlow.value = result.remainingAccounts
       connectionsFlow.value = result.remainingConnections
-      repository.savePayload(result.remainingAccounts, result.remainingConnections)
+      institutionsFlow.value = result.remainingInstitutions
+      repository.savePayload(result.remainingAccounts, result.remainingConnections, result.remainingInstitutions)
       statusFlow.value = "Removed $institutionName"
     }
   }
@@ -404,6 +410,7 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
         OrganizationLogic.renameOrganization(
           accounts = accountsFlow.value,
           connections = connectionsFlow.value,
+          institutions = institutionsFlow.value,
           connectionId = connectionId,
           institutionId = institutionId,
           oldInstitutionName = oldInstitutionName,
@@ -411,7 +418,8 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
         )
       accountsFlow.value = result.updatedAccounts
       connectionsFlow.value = result.updatedConnections
-      repository.savePayload(result.updatedAccounts, result.updatedConnections)
+      institutionsFlow.value = result.updatedInstitutions
+      repository.savePayload(result.updatedAccounts, result.updatedConnections, result.updatedInstitutions)
       statusFlow.value = "Renamed to $trimmed"
     }
   }
@@ -421,8 +429,7 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
     institutionName: String,
     newImageUri: Uri?,
     clearUploadedImage: Boolean,
-    websiteUrl: String?,
-    updateWebsite: Boolean,
+    destination: InstitutionDestination,
   ) {
     val trimmedName = institutionName.trim()
     if (trimmedName.isEmpty()) return
@@ -439,201 +446,55 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
           OrganizationLogic.updateInstitutionConfiguration(
             accounts = accountsFlow.value,
             connections = connectionsFlow.value,
+            institutions = institutionsFlow.value,
             organization = organization,
             newInstitutionName = trimmedName,
             newLogoAssetName = uploadedAsset,
             updateLogo = updateLogo,
-            updateWebsite = updateWebsite,
-            websiteUrl = websiteUrl,
+            destination = destination,
           )
-        accountsFlow.value = result.updatedAccounts
+        institutionsFlow.value = result.updatedInstitutions
         connectionsFlow.value = result.updatedConnections
-        repository.savePayload(result.updatedAccounts, result.updatedConnections)
+        repository.savePayload(result.updatedAccounts, result.updatedConnections, result.updatedInstitutions)
         statusFlow.value = "Updated $trimmedName"
       }
     }
   }
 
-  fun saveManualCapture(capture: ManualCapture) {
-    viewModelScope.launch {
-      accountWriteMutex.withLock {
-        val updated = AccountEditLogic.applyManualCapture(accountsFlow.value, capture)
-        accountsFlow.value = updated
-        repository.savePayload(updated, connectionsFlow.value)
-        statusFlow.value = "Balance saved"
-      }
-    }
-  }
 
-  fun applyDetectedBalance(accountId: String, cents: Long) {
-    val newCents = kotlin.math.abs(cents)
-    viewModelScope.launch {
-      accountWriteMutex.withLock {
-        val current = accountsFlow.value.firstOrNull { it.id == accountId } ?: return@withLock
-        val updated =
-          accountsFlow.value.map { item ->
-            if (item.id == accountId) {
-              item.copy(balanceCents = newCents, updatedAtEpochMs = System.currentTimeMillis())
-            } else {
-              item
-            }
-          }
-        accountsFlow.value = updated
-        repository.savePayload(updated, connectionsFlow.value)
-        if (current.balanceCents != newCents) statusFlow.value = "Balance updated"
-      }
-    }
-  }
-
-  fun updateManualAccountSettings(
+  fun updateAccountReminder(
     accountId: String,
-    websiteUrl: String?,
     reminderDate: LocalDate?,
     reminderFrequency: ReminderFrequency?,
-    resetBalanceLocation: Boolean = false,
-    newImageUri: Uri? = null,
-    clearUploadedImage: Boolean = false,
   ) {
     viewModelScope.launch {
       accountWriteMutex.withLock {
-        val uploadedAsset =
-          newImageUri?.let { uri -> repository.savePickedAsset(uri).getOrNull() }
-        val cleanWebsite = websiteUrl?.trim()?.takeIf { it.isNotEmpty() }
         val effectiveFrequency =
           if (reminderDate != null) reminderFrequency ?: ReminderFrequency.MONTHLY else null
 
-        var changed: AccountItem? = null
+        val account = accountsFlow.value.firstOrNull { it.id == accountId } ?: return@withLock
         val updated =
           accountsFlow.value.map { item ->
             if (item.id == accountId) {
-              val nextAssetName =
-                when {
-                  uploadedAsset != null -> uploadedAsset
-                  clearUploadedImage -> null
-                  else -> item.logoAssetName
-                }
-              val nextLogoUrl =
-                when {
-                  uploadedAsset != null -> null
-                  clearUploadedImage -> institutionIconUrl(cleanWebsite)
-                  else -> item.logoUrl
-                }
-              item
-                .copy(
-                  manualSourceUrl = cleanWebsite,
-                  logoAssetName = nextAssetName,
-                  logoUrl = nextLogoUrl,
-                  paymentDayOfMonth =
-                    reminderDate?.dayOfMonth?.takeIf { effectiveFrequency == ReminderFrequency.MONTHLY },
-                  reminderAnchorDate = reminderDate?.toString(),
-                  reminderFrequency = effectiveFrequency,
-                  balanceLocator = if (resetBalanceLocation) null else item.balanceLocator,
-                )
-                .also { changed = it }
+              item.copy(
+                paymentDayOfMonth =
+                  reminderDate?.dayOfMonth?.takeIf { effectiveFrequency == ReminderFrequency.MONTHLY },
+                reminderAnchorDate = reminderDate?.toString(),
+                reminderFrequency = effectiveFrequency,
+              )
             } else {
               item
             }
           }
         accountsFlow.value = updated
-        repository.savePayload(updated, connectionsFlow.value)
-        changed?.let { PaymentReminders.schedule(getApplication(), it) }
+        repository.savePayload(updated, connectionsFlow.value, institutionsFlow.value)
+        val changed = updated.first { it.id == accountId }
+        val institutionName = institutionsFlow.value.firstOrNull { it.id == changed.institutionId }?.name ?: "Account"
+        PaymentReminders.schedule(getApplication(), changed, institutionName)
       }
     }
   }
 
-  fun customizeManualAccount(
-    accountId: String,
-    orgAccountIds: List<String>,
-    title: String,
-    category: AccountCategory,
-    newImageUri: Uri? = null,
-    clearUploadedImage: Boolean = false,
-    websiteUrl: String? = null,
-    reminderDate: LocalDate? = null,
-    reminderFrequency: ReminderFrequency? = null,
-    openWebsiteAfter: Boolean = false,
-  ) {
-    val trimmedTitle = title.trim()
-    if (trimmedTitle.isEmpty()) return
-    viewModelScope.launch {
-      accountWriteMutex.withLock {
-        val uploadedAsset =
-          newImageUri?.let { uri -> repository.savePickedAsset(uri).getOrNull() }
-        val cleanWebsite = websiteUrl?.trim()?.takeIf { it.isNotEmpty() }
-        val effectiveFrequency =
-          if (reminderDate != null) reminderFrequency ?: ReminderFrequency.MONTHLY else null
-        val matchedBrand = InstitutionCatalog.matchByInstitutionName(trimmedTitle)
-        val groupIds = (orgAccountIds + accountId).toSet()
-
-        var changed: AccountItem? = null
-        val updated =
-          accountsFlow.value.map { item ->
-            when {
-              item.id == accountId -> {
-                val nextInstitutionId =
-                  when {
-                    matchedBrand != null -> matchedBrand.id
-                    item.institutionName.equals(trimmedTitle, ignoreCase = true) -> item.institutionId
-                    else -> "custom"
-                  }
-                val nextAssetName =
-                  when {
-                    uploadedAsset != null -> uploadedAsset
-                    clearUploadedImage -> null
-                    else -> item.logoAssetName
-                  }
-                val nextLogoUrl =
-                  when {
-                    uploadedAsset != null -> null
-                    !nextAssetName.isNullOrBlank() -> null
-                    else -> institutionIconUrl(cleanWebsite)
-                  }
-                val resetLocator = item.manualSourceUrl != cleanWebsite && cleanWebsite != null
-                item
-                  .copy(
-                    institutionId = nextInstitutionId,
-                    institutionName = trimmedTitle,
-                    category = category,
-                    manualSourceUrl = cleanWebsite,
-                    logoAssetName = nextAssetName,
-                    logoUrl = nextLogoUrl,
-                    paymentDayOfMonth =
-                      reminderDate?.dayOfMonth?.takeIf {
-                        effectiveFrequency == ReminderFrequency.MONTHLY
-                      },
-                    reminderAnchorDate = reminderDate?.toString(),
-                    reminderFrequency = effectiveFrequency,
-                    balanceLocator = if (resetLocator) null else item.balanceLocator,
-                    updatedAtEpochMs = System.currentTimeMillis(),
-                  )
-                  .also { changed = it }
-              }
-              item.id in groupIds -> {
-                val nextInstitutionId =
-                  when {
-                    matchedBrand != null -> matchedBrand.id
-                    item.institutionName.equals(trimmedTitle, ignoreCase = true) -> item.institutionId
-                    else -> "custom"
-                  }
-                item.copy(
-                  institutionId = nextInstitutionId,
-                  institutionName = trimmedTitle,
-                  updatedAtEpochMs = System.currentTimeMillis(),
-                )
-              }
-              else -> item
-            }
-          }
-        accountsFlow.value = updated
-        repository.savePayload(updated, connectionsFlow.value)
-        changed?.let { PaymentReminders.schedule(getApplication(), it) }
-        statusFlow.value = "Updated $trimmedTitle"
-        if (openWebsiteAfter) {
-          manualBrowserFlow.value = ManualBrowserRequest(accountId)
-        }
-      }
-    }
-  }
 
   fun launchPlaidLink(focus: PlaidProductFocus) {
     viewModelScope.launch {
@@ -662,6 +523,7 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
           institutionName = institutionName,
           currentAccounts = accountsFlow.value,
           currentConnections = connectionsFlow.value,
+          currentInstitutions = institutionsFlow.value,
         )
       )
       syncingFlow.value = false
@@ -687,6 +549,7 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
           setupToken = setupToken,
           currentAccounts = accountsFlow.value,
           currentConnections = connectionsFlow.value,
+          currentInstitutions = institutionsFlow.value,
         )
       )
       syncingFlow.value = false
@@ -703,6 +566,7 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
           syncCoordinator.syncFinancialThenDevices(
             initialAccounts = accountsFlow.value,
             initialConnections = connectionsFlow.value,
+            initialInstitutions = institutionsFlow.value,
           )
         )
       } finally {
@@ -725,14 +589,16 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
       val syncMeta = repository.syncMetadataFlow.first()
       when {
         syncMeta.localFolderUri != null -> {
-          val isFresh = accountsFlow.value.isEmpty() && connectionsFlow.value.isEmpty()
+          val isFresh =
+            accountsFlow.value.isEmpty() && connectionsFlow.value.isEmpty() && institutionsFlow.value.isEmpty()
           if (isFresh) {
             val restored = repository.pullFromLocalFolder(passphrase)
             if (restored.isSuccess) {
               val payload = restored.getOrThrow()
               accountsFlow.value = payload.accounts
+              institutionsFlow.value = payload.institutions
               connectionsFlow.value = payload.connections
-              PaymentReminders.syncAll(getApplication(), payload.accounts)
+              PaymentReminders.syncAll(getApplication(), payload.accounts, payload.institutions)
               statusFlow.value = "Restored ${payload.accounts.size} accounts"
               syncingFlow.value = false
               return@launch
@@ -743,7 +609,7 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
               accountsFlow.value,
               connectionsFlow.value,
               passphrase,
-              repository.linkedAppsFlow.first(),
+              institutions = institutionsFlow.value,
             )
             .onSuccess { statusFlow.value = "Sync configured" }
             .onFailure { err -> errorFlow.value = err.message ?: "Sync setup failed" }
@@ -767,6 +633,7 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
           uri = uri,
           currentAccounts = accountsFlow.value,
           currentConnections = connectionsFlow.value,
+          currentInstitutions = institutionsFlow.value,
         )
       )
       syncingFlow.value = false
@@ -818,6 +685,7 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
                   passphrase = pendingDrivePassphrase,
                   currentAccounts = accountsFlow.value,
                   currentConnections = connectionsFlow.value,
+                  currentInstitutions = institutionsFlow.value,
                 )
               )
               syncingFlow.value = false
@@ -849,6 +717,7 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
               passphrase = pendingDrivePassphrase,
               currentAccounts = accountsFlow.value,
               currentConnections = connectionsFlow.value,
+              currentInstitutions = institutionsFlow.value,
             )
           )
         }
@@ -863,16 +732,18 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
     when (outcome) {
       is SyncWorkflowOutcome.Updated -> {
         accountsFlow.value = outcome.accounts
+        outcome.institutions?.let { institutionsFlow.value = it }
         connectionsFlow.value = outcome.connections
         if (outcome.shouldSyncReminders) {
-          PaymentReminders.syncAll(getApplication(), outcome.accounts)
+          PaymentReminders.syncAll(getApplication(), outcome.accounts, institutionsFlow.value)
         }
         statusFlow.value = outcome.statusMessage
       }
       is SyncWorkflowOutcome.NeedsDriveResolution -> {
+        outcome.partialInstitutions?.let { institutionsFlow.value = it }
         outcome.partialAccounts?.let {
           accountsFlow.value = it
-          PaymentReminders.syncAll(getApplication(), it)
+          PaymentReminders.syncAll(getApplication(), it, institutionsFlow.value)
         }
         outcome.partialConnections?.let { connectionsFlow.value = it }
         pendingDriveAction = outcome.action
@@ -880,9 +751,10 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
         resolutionFlow.value = outcome.resolution
       }
       is SyncWorkflowOutcome.Error -> {
+        outcome.institutions?.let { institutionsFlow.value = it }
         outcome.accounts?.let {
           accountsFlow.value = it
-          PaymentReminders.syncAll(getApplication(), it)
+          PaymentReminders.syncAll(getApplication(), it, institutionsFlow.value)
         }
         outcome.connections?.let { connectionsFlow.value = it }
         errorFlow.value = outcome.message

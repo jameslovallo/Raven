@@ -21,6 +21,7 @@ import com.example.MainActivity
 import com.example.R
 import com.example.data.manual.PaymentReminderSchedule
 import com.example.data.model.AccountItem
+import com.example.data.model.InstitutionItem
 import com.example.data.model.ReminderFrequency
 import java.time.LocalDate
 import java.util.concurrent.TimeUnit
@@ -37,7 +38,12 @@ object PaymentReminders {
 
   private fun workName(accountId: String) = "payment_reminder_$accountId"
 
-  fun schedule(context: Context, account: AccountItem, replace: Boolean = true) {
+  fun schedule(
+    context: Context,
+    account: AccountItem,
+    institutionName: String,
+    replace: Boolean = true,
+  ) {
     val schedule = PaymentReminderSchedule.resolveSchedule(account)
     if (schedule == null) {
       cancel(context, account.id)
@@ -46,7 +52,7 @@ object PaymentReminders {
     enqueue(
       context = context,
       accountId = account.id,
-      name = account.accountLabel.ifBlank { account.institutionName },
+      name = account.accountLabel.ifBlank { institutionName },
       anchorDate = schedule.anchorDate,
       frequency = schedule.frequency,
       policy = if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
@@ -54,8 +60,15 @@ object PaymentReminders {
   }
 
   /** Makes sure every manual account with a schedule has a pending reminder (app start/import). */
-  fun syncAll(context: Context, accounts: List<AccountItem>) {
-    accounts.forEach { schedule(context, it, replace = false) }
+  fun syncAll(
+    context: Context,
+    accounts: List<AccountItem>,
+    institutions: List<InstitutionItem>,
+  ) {
+    val nameById = institutions.associate { it.id to it.name }
+    accounts.forEach { account ->
+      schedule(context, account, nameById[account.institutionId] ?: "Account", replace = false)
+    }
   }
 
   fun cancel(context: Context, accountId: String) {

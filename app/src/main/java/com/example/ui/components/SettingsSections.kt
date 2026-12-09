@@ -39,7 +39,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.core.OrganizationLogic
 import com.example.core.SettingsOrganization
-import com.example.data.manual.ExperianImportParser
 import com.example.data.model.AccountItem
 import com.example.data.model.SyncMetadata
 import com.example.data.model.SyncProvider
@@ -84,17 +83,8 @@ fun InstitutionsSection(
               when (org.provider) {
                 SyncProvider.PLAID -> "Plaid"
                 SyncProvider.SIMPLEFIN -> "SimpleFIN"
-                SyncProvider.MANUAL ->
-                  if (
-                    accounts.any { account ->
-                      account.id in org.accountIds &&
-                        ExperianImportParser.isExperianReportUrl(account.manualSourceUrl)
-                    }
-                  ) {
-                    "Experian"
-                  } else {
-                    "Custom"
-                  }
+                SyncProvider.EXPERIAN -> "Experian"
+                SyncProvider.MANUAL -> "Legacy manual"
               }
             Row(
               modifier =

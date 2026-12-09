@@ -3,11 +3,13 @@ package com.example
 import com.example.core.AccountEditLogic
 import com.example.data.crypto.YamlCryptoEngine
 import com.example.data.manual.EXPERIAN_CONNECTION_ID
-import com.example.data.manual.EXPERIAN_REPORT_URL
 import com.example.data.manual.ExperianAccountDraft
 import com.example.data.model.AccountCategory
 import com.example.data.model.AccountItem
+import com.example.data.model.InstitutionItem
+import com.example.data.model.InstitutionCatalog
 import com.example.data.model.LinkedConnection
+import com.example.data.model.ProviderAccountRecord
 import com.example.data.model.ReminderFrequency
 import com.example.data.model.SyncProvider
 import com.example.data.model.customInstitutionId
@@ -15,7 +17,7 @@ import com.example.data.model.computeTotalAssetsCents
 import com.example.data.model.computeTotalDebtsCents
 import com.example.data.model.groupAccountsByCategory
 import com.example.data.model.visibleOnly
-import com.example.data.sync.mergeProviderAccounts
+import com.example.data.sync.mergeProviderAccounts as mergeProviderRecords
 import com.example.ui.components.NO_LINKED_APP
 import com.example.ui.components.migrateInstitutionLinksToAccounts
 import org.junit.Assert.assertEquals
@@ -35,7 +37,6 @@ class AccountMergeTest {
     AccountItem(
       id = "sf_$ext",
       institutionId = "custom",
-      institutionName = "Bank",
       accountLabel = label,
       category = category,
       balanceCents = balance,
@@ -43,6 +44,35 @@ class AccountMergeTest {
       connectionId = connection,
       externalAccountId = ext,
     )
+
+  private fun mergeProviderAccounts(
+    existingAccounts: List<AccountItem>,
+    connectionId: String,
+    fetchedAccounts: List<AccountItem>,
+    excludedExternalAccountIds: Set<String> = emptySet(),
+    permanentlyRemovedExternalAccountIds: Set<String> = emptySet(),
+    existingInstitutions: List<InstitutionItem> = listOf(InstitutionItem("custom", "Bank")),
+  ) =
+    mergeProviderRecords(
+      existingAccounts = existingAccounts,
+      existingInstitutions = existingInstitutions,
+      connectionId = connectionId,
+      fetchedRecords =
+        fetchedAccounts.map { account ->
+          ProviderAccountRecord(
+            account,
+            InstitutionItem(account.institutionId, institutionDisplayName(account.institutionId)),
+          )
+        },
+      excludedExternalAccountIds = excludedExternalAccountIds,
+      permanentlyRemovedExternalAccountIds = permanentlyRemovedExternalAccountIds,
+    )
+
+  private fun institutionDisplayName(id: String): String =
+    InstitutionCatalog.findById(id)?.name
+      ?: id.removePrefix("custom-").split('-', '_').joinToString(" ") { word ->
+        word.replaceFirstChar { it.uppercase() }
+      }
 
   @Test
   fun `new accounts from SimpleFIN are added and existing ones updated without duplicates`() {
@@ -97,24 +127,26 @@ class AccountMergeTest {
       listOf(
         sf("1").copy(
           institutionId = "custom",
-          institutionName = "My Credit Union",
-          logoAssetName = "custom-logo.png",
         )
       )
     val fetched =
       listOf(
-        sf("1", balance = 300).copy(institutionId = creditUnionId, institutionName = "Credit Union"),
-        sf("2").copy(institutionId = creditUnionId, institutionName = "Credit Union"),
+        sf("1", balance = 300).copy(institutionId = creditUnionId),
+        sf("2").copy(institutionId = creditUnionId),
       )
 
-    val result = mergeProviderAccounts(existing, "sf_a", fetched)
+    val result =
+      mergeProviderAccounts(
+        existing,
+        "sf_a",
+        fetched,
+        existingInstitutions = listOf(InstitutionItem("custom", "My Credit Union", logoAssetName = "custom-logo.png")),
+      )
 
-    assertEquals("My Credit Union", result.accounts[0].institutionName)
-    assertEquals("custom-logo.png", result.accounts[0].logoAssetName)
-    assertEquals(creditUnionId, result.accounts[0].institutionId)
-    assertEquals("My Credit Union", result.accounts[1].institutionName)
-    assertEquals("custom-logo.png", result.accounts[1].logoAssetName)
-    assertEquals(creditUnionId, result.accounts[1].institutionId)
+    assertEquals("custom", result.accounts[0].institutionId)
+    assertEquals("custom", result.accounts[1].institutionId)
+    assertEquals("My Credit Union", result.institutions.single().name)
+    assertEquals("custom-logo.png", result.institutions.single().logoAssetName)
   }
 
   @Test
@@ -123,7 +155,6 @@ class AccountMergeTest {
       AccountItem(
         id = "new_account",
         institutionId = "chase",
-        institutionName = "Chase Bank",
         accountLabel = "New Checking",
         category = AccountCategory.CHECKING,
         balanceCents = 100L,
@@ -137,12 +168,11 @@ class AccountMergeTest {
         existingAccounts = emptyList(),
         connectionId = "plaid_1",
         fetchedAccounts = listOf(fresh),
-        institutionNameHint = "My Chase",
-        logoAssetNameHint = "chase-custom.png",
+        existingInstitutions = listOf(InstitutionItem("chase", "My Chase", logoAssetName = "chase-custom.png")),
       )
 
-    assertEquals("My Chase", result.accounts.single().institutionName)
-    assertEquals("chase-custom.png", result.accounts.single().logoAssetName)
+    assertEquals("My Chase", result.institutions.single().name)
+    assertEquals("chase-custom.png", result.institutions.single().logoAssetName)
   }
 
   @Test
@@ -153,24 +183,27 @@ class AccountMergeTest {
       listOf(
         sf("old_a").copy(
           institutionId = bankAId,
-          institutionName = "My Bank A",
-          logoAssetName = "bank-a.png",
         )
       )
     val fetched =
       listOf(
-        sf("new_a").copy(institutionId = bankAId, institutionName = "Bank A"),
-        sf("new_b").copy(institutionId = bankBId, institutionName = "Bank B"),
+        sf("new_a").copy(institutionId = bankAId),
+        sf("new_b").copy(institutionId = bankBId),
       )
 
-    val result = mergeProviderAccounts(existing, "sf_a", fetched)
-    val newBankA = result.accounts.single { it.externalAccountId == "new_a" }
-    val newBankB = result.accounts.single { it.externalAccountId == "new_b" }
-
-    assertEquals("My Bank A", newBankA.institutionName)
-    assertEquals("bank-a.png", newBankA.logoAssetName)
-    assertEquals("Bank B", newBankB.institutionName)
-    assertNull(newBankB.logoAssetName)
+    val result =
+      mergeProviderAccounts(
+        existing,
+        "sf_a",
+        fetched,
+        existingInstitutions = listOf(InstitutionItem(bankAId, "My Bank A", logoAssetName = "bank-a.png")),
+      )
+    assertEquals(bankAId, result.accounts.single { it.externalAccountId == "new_a" }.institutionId)
+    assertEquals(bankBId, result.accounts.single { it.externalAccountId == "new_b" }.institutionId)
+    assertEquals("My Bank A", result.institutions.first { it.id == bankAId }.name)
+    assertEquals("bank-a.png", result.institutions.first { it.id == bankAId }.logoAssetName)
+    assertEquals("Bank B", result.institutions.first { it.id == bankBId }.name)
+    assertNull(result.institutions.first { it.id == bankBId }.logoAssetName)
   }
 
   @Test
@@ -231,7 +264,6 @@ class AccountMergeTest {
       AccountItem(
         id = "m1",
         institutionId = "custom",
-        institutionName = "Cash",
         category = AccountCategory.CHECKING,
         balanceCents = 5,
       )
@@ -259,7 +291,6 @@ class AccountMergeTest {
         id = "sf_a",
         provider = SyncProvider.SIMPLEFIN,
         institutionId = "custom",
-        institutionName = "Bank",
         credential = "https://u:p@example.com/simplefin",
         excludedExternalAccountIds = listOf("9"),
       )
@@ -286,7 +317,6 @@ class AccountMergeTest {
         id = "sf_a",
         provider = SyncProvider.SIMPLEFIN,
         institutionId = "custom",
-        institutionName = "Bank",
         credential = "https://u:p@example.com/simplefin",
         excludedExternalAccountIds = listOf("2", "3"),
       )
@@ -315,14 +345,19 @@ class AccountMergeTest {
 
   @Test
   fun `custom institution display name is preserved across live sync refreshes`() {
-    val existing = listOf(sf("1", balance = 100).copy(institutionName = "My Custom Bank"))
-    val fetched = listOf(sf("1", balance = 420).copy(institutionName = "Provider Bank Inc."))
+    val existing = listOf(sf("1", balance = 100))
+    val fetched = listOf(sf("1", balance = 420))
 
-    val result = mergeProviderAccounts(existing, "sf_a", fetched)
+    val result =
+      mergeProviderAccounts(
+        existing,
+        "sf_a",
+        fetched,
+        existingInstitutions = listOf(InstitutionItem("custom", "My Custom Bank")),
+      )
 
-    val merged = result.accounts.single()
-    assertEquals("My Custom Bank", merged.institutionName)
-    assertEquals(420, merged.balanceCents)
+    assertEquals("My Custom Bank", result.institutions.single().name)
+    assertEquals(420, result.accounts.single().balanceCents)
   }
 
   @Test
@@ -330,13 +365,11 @@ class AccountMergeTest {
     val legacyExperian =
       AccountItem(
         id = "legacy_exp_1",
-        institutionId = "independent_bank",
-        institutionName = "My Independent Card",
+        institutionId = customInstitutionId("Independent Bank"),
         accountLabel = "Personal Cashback",
         category = AccountCategory.CREDIT_CARDS,
         balanceCents = 50_00L,
-        provider = SyncProvider.MANUAL,
-        manualSourceUrl = EXPERIAN_REPORT_URL,
+        provider = SyncProvider.EXPERIAN,
         reminderAnchorDate = "2026-12-20",
         reminderFrequency = ReminderFrequency.MONTHLY,
         isHidden = true,
@@ -345,7 +378,6 @@ class AccountMergeTest {
       AccountItem(
         id = "cash_manual",
         institutionId = "custom",
-        institutionName = "Cash Envelope",
         category = AccountCategory.CHECKING,
         balanceCents = 250_00L,
         provider = SyncProvider.MANUAL,
@@ -380,10 +412,15 @@ class AccountMergeTest {
       )
 
     val firstMerge =
-      mergeProviderAccounts(
+      mergeProviderRecords(
         existingAccounts = listOf(legacyExperian, unrelatedManual),
+        existingInstitutions =
+          listOf(
+            InstitutionItem(customInstitutionId("Independent Bank"), "My Independent Card"),
+            InstitutionItem("custom", "Cash Envelope"),
+          ),
         connectionId = EXPERIAN_CONNECTION_ID,
-        fetchedAccounts = imported,
+        fetchedRecords = imported,
       )
 
     assertEquals(3, firstMerge.accounts.size)
@@ -391,24 +428,25 @@ class AccountMergeTest {
 
     val updatedLegacy = firstMerge.accounts.single { it.id == "legacy_exp_1" }
     assertEquals(114_00L, updatedLegacy.balanceCents)
-    assertEquals("My Independent Card", updatedLegacy.institutionName)
+    assertEquals(customInstitutionId("Independent Bank"), updatedLegacy.institutionId)
     assertEquals("Personal Cashback", updatedLegacy.accountLabel)
     assertTrue(updatedLegacy.isHidden)
     assertEquals("2026-12-20", updatedLegacy.reminderAnchorDate)
     assertEquals("experian:cc:independentbank", updatedLegacy.externalAccountId)
 
     val addedAaa = firstMerge.accounts.single { it.id == "exp_aaa" }
-    assertEquals("AAA Daily Advantage (U.S. Bank)", addedAaa.institutionName)
+    assertEquals("AAA Daily Advantage (U.S. Bank)", firstMerge.institutions.first { it.id == addedAaa.institutionId }.name)
     assertEquals("Credit Card", addedAaa.accountLabel)
     assertEquals("2026-11-19", addedAaa.reminderAnchorDate)
     assertEquals(ReminderFrequency.MONTHLY, addedAaa.reminderFrequency)
     assertEquals(19, addedAaa.paymentDayOfMonth)
 
     val secondMerge =
-      mergeProviderAccounts(
+      mergeProviderRecords(
         existingAccounts = firstMerge.accounts,
+        existingInstitutions = firstMerge.institutions,
         connectionId = EXPERIAN_CONNECTION_ID,
-        fetchedAccounts = listOf(imported[1].copy(balanceCents = 420_000L)),
+        fetchedRecords = listOf(imported[1].copy(account = imported[1].account.copy(balanceCents = 420_000L))),
       )
     assertEquals(3, secondMerge.accounts.size)
     assertTrue(secondMerge.addedAccounts.isEmpty())

@@ -46,8 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.core.SettingsOrganization
-import com.example.data.manual.ExperianImportParser
-import com.example.data.model.AccountItem
+import com.example.data.model.InstitutionDestination
 import com.example.data.model.SyncProvider
 import com.example.ui.browser.normalizeTypedUrl
 import com.example.ui.components.InstitutionLogo
@@ -56,7 +55,6 @@ import com.example.ui.components.InstitutionLogo
 @Composable
 fun EditInstitutionSheet(
   organization: SettingsOrganization,
-  accounts: List<AccountItem>,
   linkedAppName: String?,
   onDismiss: () -> Unit,
   onUpdate: (
@@ -64,25 +62,25 @@ fun EditInstitutionSheet(
     institutionName: String,
     newImageUri: Uri?,
     clearUploadedImage: Boolean,
-    websiteUrl: String?,
-    updateWebsite: Boolean,
+    destination: InstitutionDestination,
   ) -> Unit,
   onLinkApp: () -> Unit,
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-  val isExperian =
-    organization.provider == SyncProvider.MANUAL &&
-      accounts.any { ExperianImportParser.isExperianReportUrl(it.manualSourceUrl) }
-  val isCustom = organization.provider == SyncProvider.MANUAL && !isExperian
   val providerName =
     when (organization.provider) {
       SyncProvider.PLAID -> "Plaid"
       SyncProvider.SIMPLEFIN -> "SimpleFIN"
-      SyncProvider.MANUAL -> if (isExperian) "Experian" else "Custom"
+      SyncProvider.EXPERIAN -> "Experian"
+      SyncProvider.MANUAL -> "Legacy manual"
     }
   var institutionName by remember(organization.key) { mutableStateOf(organization.institutionName) }
+  var useWebsite by remember(organization.key) {
+    mutableStateOf(organization.destination is InstitutionDestination.Website)
+  }
+  var clearDestination by remember(organization.key) { mutableStateOf(false) }
   var websiteUrl by remember(organization.key) {
-    mutableStateOf(accounts.firstNotNullOfOrNull { it.manualSourceUrl } ?: "")
+    mutableStateOf((organization.destination as? InstitutionDestination.Website)?.url.orEmpty())
   }
   var pickedImageUri by remember(organization.key) { mutableStateOf<Uri?>(null) }
   var clearUploadedImage by remember(organization.key) { mutableStateOf(false) }
@@ -155,7 +153,7 @@ fun EditInstitutionSheet(
         )
       }
 
-      if (isCustom) {
+      if (useWebsite) {
         OutlinedTextField(
           value = websiteUrl,
           onValueChange = { websiteUrl = it },
@@ -168,16 +166,27 @@ fun EditInstitutionSheet(
             if (websiteError) Text("Enter a valid website address")
           },
         )
-      } else {
-        OutlinedButton(
-          onClick = onLinkApp,
-          modifier = Modifier.fillMaxWidth().testTag("edit_institution_link_app"),
-          shape = RoundedCornerShape(16.dp),
-        ) {
-          Icon(Icons.Rounded.Link, contentDescription = null)
-          Spacer(modifier = Modifier.width(8.dp))
-          Text(linkedAppName?.let { "Linked to $it" } ?: "Link to an app")
-        }
+      }
+
+      OutlinedButton(
+        onClick = {
+          useWebsite = false
+          clearDestination = false
+          onLinkApp()
+        },
+        modifier = Modifier.fillMaxWidth().testTag("edit_institution_link_app"),
+        shape = RoundedCornerShape(16.dp),
+      ) {
+        Icon(Icons.Rounded.Link, contentDescription = null)
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(linkedAppName?.let { "Linked to $it" } ?: "Link to an app")
+      }
+
+      TextButton(onClick = { useWebsite = true; clearDestination = false }) {
+        Text("Use a website instead")
+      }
+      TextButton(onClick = { useWebsite = false; clearDestination = true }) {
+        Text("Clear destination")
       }
 
       OutlinedTextField(
@@ -207,12 +216,19 @@ fun EditInstitutionSheet(
             institutionName,
             pickedImageUri,
             clearUploadedImage,
-            normalizedWebsite,
-            isCustom,
+            if (clearDestination) {
+              InstitutionDestination.None
+            } else if (useWebsite && normalizedWebsite != null) {
+              InstitutionDestination.Website(normalizedWebsite)
+            } else if (useWebsite) {
+              InstitutionDestination.None
+            } else {
+              organization.destination
+            },
           )
         },
         modifier = Modifier.fillMaxWidth().testTag("edit_institution_update"),
-        enabled = institutionName.isNotBlank() && !websiteError,
+        enabled = institutionName.isNotBlank() && (!useWebsite || !websiteError),
         shape = RoundedCornerShape(18.dp),
       ) {
         Text("Update")

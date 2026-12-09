@@ -1,17 +1,14 @@
 package com.example.ui.browser
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Refresh
@@ -29,11 +26,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.AccountItem
+import com.example.data.model.InstitutionItem
 import com.example.ui.components.InstitutionLogo
 
 @Composable
 internal fun BrowserToolbar(
   account: AccountItem?,
+  institution: InstitutionItem?,
 ) {
   Row(
     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
@@ -42,16 +41,16 @@ internal fun BrowserToolbar(
     if (account != null) {
       InstitutionLogo(
         institutionId = account.institutionId,
-        institutionName = account.institutionName,
+        institutionName = institution?.name ?: "Institution",
         size = 28.dp,
-        logoBase64 = account.logoBase64,
-        logoUrl = account.logoUrl,
-        logoAssetName = account.logoAssetName,
+        logoBase64 = institution?.logoBase64,
+        logoUrl = institution?.logoUrl,
+        logoAssetName = institution?.logoAssetName,
       )
       Spacer(modifier = Modifier.width(8.dp))
     }
     Text(
-      text = account?.institutionName ?: "Website",
+      text = institution?.name ?: "Website",
       style = MaterialTheme.typography.titleSmall,
       fontWeight = FontWeight.SemiBold,
       color = MaterialTheme.colorScheme.onSurface,
@@ -66,12 +65,10 @@ internal fun BrowserToolbar(
 internal fun BrowserControls(
   canGoBack: Boolean,
   canGoForward: Boolean,
-  wandArmed: Boolean,
   onClose: () -> Unit,
   onBack: () -> Unit,
   onForward: () -> Unit,
   onReload: () -> Unit,
-  onToggleWand: () -> Unit,
 ) {
   val controlColors =
     IconButtonDefaults.iconButtonColors(
@@ -109,25 +106,6 @@ internal fun BrowserControls(
         modifier = Modifier.testTag("browser_reload"),
       ) {
         Icon(Icons.Rounded.Refresh, contentDescription = "Reload")
-      }
-      IconButton(
-        onClick = onToggleWand,
-        modifier =
-          Modifier.background(
-              color =
-                if (wandArmed) MaterialTheme.colorScheme.primaryContainer
-                else MaterialTheme.colorScheme.surface,
-              shape = CircleShape,
-            )
-            .testTag("browser_magic_wand"),
-      ) {
-        Icon(
-          imageVector = Icons.Rounded.AutoFixHigh,
-          contentDescription = if (wandArmed) "Stop picking balance" else "Pick balance",
-          tint =
-            if (wandArmed) MaterialTheme.colorScheme.onPrimaryContainer
-            else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
       }
       IconButton(
         onClick = onClose,

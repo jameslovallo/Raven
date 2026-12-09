@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -42,16 +41,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.data.model.AccountCategory
-import com.example.data.model.ReminderFrequency
 import com.example.data.sync.PlaidProductFocus
 import com.example.ui.browser.SimpleFinWebContent
-import java.time.LocalDate
 
 private enum class ConnectPage(val title: String) {
   CHOOSER("Connect account"),
   SIMPLEFIN("SimpleFIN"),
-  MANUAL_FORM("New manual account"),
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -61,21 +56,10 @@ fun AddAccountSheet(
   onDismiss: () -> Unit,
   onLaunchPlaidLink: (PlaidProductFocus) -> Unit,
   onConnectSimpleFin: (String) -> Unit,
-  onCreateManualAccount: (
-    title: String,
-    accountLabel: String,
-    category: AccountCategory,
-    imageUri: Uri?,
-    websiteUrl: String,
-    reminderDate: LocalDate?,
-    reminderFrequency: ReminderFrequency?,
-  ) -> Unit,
-  onRequestNotificationPermission: () -> Unit = {},
   onStartExperianImport: () -> Unit = {},
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   var page by remember { mutableStateOf(ConnectPage.CHOOSER) }
-  var manualSetupStep by remember { mutableIntStateOf(0) }
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
@@ -95,12 +79,7 @@ fun AddAccountSheet(
         if (page != ConnectPage.CHOOSER) {
           IconButton(
             onClick = {
-              if (page == ConnectPage.MANUAL_FORM && manualSetupStep > 0) {
-                manualSetupStep = 0
-              } else {
-                page = ConnectPage.CHOOSER
-                manualSetupStep = 0
-              }
+              page = ConnectPage.CHOOSER
             },
             modifier = Modifier.testTag("connect_back"),
           ) {
@@ -108,12 +87,7 @@ fun AddAccountSheet(
           }
         }
         Text(
-          text =
-            if (page == ConnectPage.MANUAL_FORM) {
-              if (manualSetupStep == 0) "Institution details" else "Account details"
-            } else {
-              page.title
-            },
+          text = page.title,
           style = MaterialTheme.typography.headlineSmall,
           modifier = Modifier.weight(1f),
         )
@@ -152,15 +126,6 @@ fun AddAccountSheet(
               onStartExperianImport()
               onDismiss()
             }
-            ConnectChoiceButton(
-              icon = Icons.Rounded.Language,
-              title = "Manual",
-              subtitle = "Add an account, image, website, and sync reminder",
-              tag = "connect_choice_manual",
-            ) {
-              manualSetupStep = 0
-              page = ConnectPage.MANUAL_FORM
-            }
           }
         }
         ConnectPage.SIMPLEFIN -> {
@@ -170,25 +135,6 @@ fun AddAccountSheet(
               onConnectSimpleFin(token)
               onDismiss()
             },
-          )
-        }
-        ConnectPage.MANUAL_FORM -> {
-          CustomAccountSetupFlow(
-            step = manualSetupStep,
-            onStepChange = { manualSetupStep = it },
-            onContinue = { title, accountLabel, category, imageUri, websiteUrl, reminderDate, reminderFreq ->
-              onCreateManualAccount(
-                title,
-                accountLabel,
-                category,
-                imageUri,
-                websiteUrl,
-                reminderDate,
-                reminderFreq,
-              )
-              onDismiss()
-            },
-            onRequestNotificationPermission = onRequestNotificationPermission,
           )
         }
       }

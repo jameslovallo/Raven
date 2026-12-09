@@ -4,8 +4,11 @@ import com.example.BuildConfig
 import com.example.data.model.AccountCategory
 import com.example.data.model.AccountItem
 import com.example.data.model.InstitutionCatalog
+import com.example.data.model.InstitutionItem
+import com.example.data.model.ProviderAccountRecord
 import com.example.data.model.SyncProvider
 import com.example.data.model.institutionIconUrl
+import com.example.data.model.customInstitutionId
 import com.squareup.moshi.Json
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
@@ -378,35 +381,46 @@ class PlaidClient(
     institutionNameHint: String,
     logoBase64: String? = null,
     logoUrl: String? = null,
-  ): Result<List<AccountItem>> = runCatching {
+  ): Result<List<ProviderAccountRecord>> = runCatching {
     requireConfigured()
     val response =
       api.getBalances(
         PlaidBalanceRequest(clientId = clientId, secret = secret, accessToken = accessToken)
       )
     val matchedBrand = InstitutionCatalog.matchByInstitutionName(institutionNameHint)
-    val resolvedInstId = matchedBrand?.id ?: institutionIdHint.ifBlank { "custom" }
+    val resolvedInstId =
+      institutionIdHint.takeIf { it.isNotBlank() }
+        ?: matchedBrand?.id
+        ?: customInstitutionId(institutionNameHint)
     val resolvedInstName = matchedBrand?.name ?: institutionNameHint.ifBlank { "Institution" }
     val resolvedLogoUrl = logoUrl ?: institutionIconUrl(matchedBrand?.domain)
+    val institution =
+      InstitutionItem(
+        id = resolvedInstId,
+        name = resolvedInstName,
+        logoBase64 = logoBase64,
+        logoUrl = resolvedLogoUrl,
+      )
     val now = System.currentTimeMillis()
 
     response.accounts.map { dto ->
       val category = mapPlaidCategory(dto.type, dto.subtype)
       val rawBalance = dto.balances.current ?: dto.balances.available ?: 0.0
-      AccountItem(
-        id = "plaid_${dto.accountId}",
-        institutionId = resolvedInstId,
-        institutionName = resolvedInstName,
-        accountLabel = dto.officialName ?: dto.name,
-        category = category,
-        balanceCents = abs((rawBalance * 100.0).roundToLong()),
-        currency = dto.balances.isoCurrencyCode ?: "USD",
-        updatedAtEpochMs = now,
-        provider = SyncProvider.PLAID,
-        connectionId = connectionId,
-        externalAccountId = dto.accountId,
-        logoBase64 = logoBase64,
-        logoUrl = resolvedLogoUrl,
+      ProviderAccountRecord(
+        account =
+          AccountItem(
+            id = "plaid_${dto.accountId}",
+            institutionId = resolvedInstId,
+            accountLabel = dto.officialName ?: dto.name,
+            category = category,
+            balanceCents = abs((rawBalance * 100.0).roundToLong()),
+            currency = dto.balances.isoCurrencyCode ?: "USD",
+            updatedAtEpochMs = now,
+            provider = SyncProvider.PLAID,
+            connectionId = connectionId,
+            externalAccountId = dto.accountId,
+          ),
+        institution = institution,
       )
     }
   }

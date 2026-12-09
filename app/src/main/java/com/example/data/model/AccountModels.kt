@@ -21,6 +21,7 @@ enum class SyncProvider {
   MANUAL,
   PLAID,
   SIMPLEFIN,
+  EXPERIAN,
 }
 
 enum class ReminderFrequency(val displayName: String) {
@@ -43,13 +44,10 @@ data class InstitutionBrand(
 data class LinkedConnection(
   val id: String = UUID.randomUUID().toString(),
   val provider: SyncProvider,
-  val institutionId: String,
-  val institutionName: String,
+  val institutionId: String? = null,
+  val providerInstitutionId: String? = null,
   val credential: String,
   val lastSyncedEpochMs: Long = System.currentTimeMillis(),
-  val logoBase64: String? = null,
-  val logoUrl: String? = null,
-  val logoAssetName: String? = null,
   /**
    * Legacy: provider account ids the user removed from Raven before accounts could be hidden. If the
    * provider returns one of these and it is not stored locally, it is re-added as a hidden account
@@ -59,10 +57,32 @@ data class LinkedConnection(
   val permanentlyRemovedExternalAccountIds: List<String> = emptyList(),
 )
 
+sealed interface InstitutionDestination {
+  data object None : InstitutionDestination
+
+  data class App(val packageName: String) : InstitutionDestination
+
+  data class Website(val url: String) : InstitutionDestination
+}
+
+data class InstitutionItem(
+  val id: String,
+  val name: String,
+  val logoBase64: String? = null,
+  val logoUrl: String? = null,
+  val logoAssetName: String? = null,
+  val destination: InstitutionDestination = InstitutionDestination.None,
+)
+
+/** A provider adapter's account data plus its institution metadata before persistence. */
+data class ProviderAccountRecord(
+  val account: AccountItem,
+  val institution: InstitutionItem,
+)
+
 data class AccountItem(
   val id: String = UUID.randomUUID().toString(),
   val institutionId: String,
-  val institutionName: String,
   val accountLabel: String = "",
   val category: AccountCategory,
   val balanceCents: Long,
@@ -73,16 +93,8 @@ data class AccountItem(
   val provider: SyncProvider = SyncProvider.MANUAL,
   val connectionId: String? = null,
   val externalAccountId: String? = null,
-  val logoBase64: String? = null,
-  val logoUrl: String? = null,
-  /** Relative filename of a static unencrypted image asset stored in app assets & sync dir. */
-  val logoAssetName: String? = null,
   /** Hidden accounts stay in Raven (and keep syncing) but are left out of the overview and totals. */
   val isHidden: Boolean = false,
-  /** Manual accounts: website where the balance is shown (opened in the in-app browser). */
-  val manualSourceUrl: String? = null,
-  /** Manual accounts: JSON [com.example.data.manual.BalanceLocator] for reading the balance. */
-  val balanceLocator: String? = null,
   /** Legacy day of month (1-31) to be reminded to check the balance, or null. */
   val paymentDayOfMonth: Int? = null,
   /** Anchor date (ISO YYYY-MM-DD) for balance review reminders. */
@@ -99,6 +111,9 @@ fun customInstitutionId(institutionName: String): String {
       .take(50)
   return "custom-${slug.ifBlank { "institution" }}"
 }
+
+fun canonicalInstitutionId(institutionName: String): String =
+  InstitutionCatalog.matchByInstitutionName(institutionName)?.id ?: customInstitutionId(institutionName)
 
 data class CategoryGroup(
   val category: AccountCategory,

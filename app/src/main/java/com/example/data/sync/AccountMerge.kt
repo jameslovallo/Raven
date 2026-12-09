@@ -1,27 +1,33 @@
 package com.example.data.sync
 
-import com.example.data.manual.EXPERIAN_CONNECTION_ID
-import com.example.data.manual.ExperianImportParser
 import com.example.data.model.AccountItem
+import com.example.data.model.InstitutionCatalog
+import com.example.data.model.InstitutionItem
+import com.example.data.model.ProviderAccountRecord
 import com.example.data.model.SyncProvider
-import java.util.Locale
 
 /** Result of folding a fresh provider account list into the locally stored accounts. */
 data class AccountMergeResult(
   val accounts: List<AccountItem>,
+  val institutions: List<InstitutionItem>,
   /** Accounts that were not known locally before this merge. */
   val addedAccounts: List<AccountItem>,
 )
+
+private fun canonicalizeLegacyInstitutionId(institutionId: String): String {
+  if (!institutionId.startsWith("custom-")) return institutionId
+  val legacyName = institutionId.removePrefix("custom-").replace('-', ' ')
+  return InstitutionCatalog.matchByInstitutionName(legacyName)?.id ?: institutionId
+}
 
 /**
  * Merges the accounts a provider (SimpleFIN, Plaid, or Experian report batch) just returned for
  * [connectionId] into [existingAccounts].
  *
  * - Accounts are matched by provider account id (`externalAccountId`), or for legacy Experian
- *   imports lacking an `externalAccountId` by Experian report URL, category, and institution. A match
- *   keeps the local id, the user's category choice and any custom label, and takes the fresh balance.
- *   An account that was previously stored under a different connection (for example after re-claiming
- *   a SimpleFIN setup token) is adopted by this connection instead of being duplicated.
+ *   imports without one by a unique institution/category match. A match keeps the local id, category,
+ *   custom label, and reminder settings while taking the fresh balance.
+ * - An account previously stored under a different connection is adopted rather than duplicated.
  * - Accounts the provider returns that are not known yet are added. Those listed in
  *   [excludedExternalAccountIds] (legacy "removed" accounts) are added as *hidden* so they stay out
  *   of the overview. Hidden accounts are never skipped: they keep syncing and keep their hidden flag.
@@ -29,73 +35,54 @@ data class AccountMergeResult(
  */
 fun mergeProviderAccounts(
   existingAccounts: List<AccountItem>,
+  existingInstitutions: List<InstitutionItem>,
   connectionId: String,
-  fetchedAccounts: List<AccountItem>,
+  fetchedRecords: List<ProviderAccountRecord>,
   excludedExternalAccountIds: Set<String> = emptySet(),
   permanentlyRemovedExternalAccountIds: Set<String> = emptySet(),
-  institutionNameHint: String? = null,
-  logoAssetNameHint: String? = null,
 ): AccountMergeResult {
-  val fetchedByExtId = LinkedHashMap<String, AccountItem>()
-  val fetchedWithoutExtId = mutableListOf<AccountItem>()
-  for (fresh in fetchedAccounts) {
+  val fetchedByExtId = LinkedHashMap<String, ProviderAccountRecord>()
+  val fetchedWithoutExtId = mutableListOf<ProviderAccountRecord>()
+  for (record in fetchedRecords) {
+    val fresh = record.account
     val extId = fresh.externalAccountId
     if (extId != null && extId in permanentlyRemovedExternalAccountIds) continue
     if (extId == null) {
-      fetchedWithoutExtId += fresh
+      fetchedWithoutExtId += record
     } else {
-      fetchedByExtId[extId] = fresh
+      fetchedByExtId[extId] = record
     }
   }
 
-  val isExperianSync = connectionId == EXPERIAN_CONNECTION_ID
   val usedExtIds = mutableSetOf<String>()
+  val institutionIdRemaps = mutableMapOf<String, String>()
   val merged =
     existingAccounts.map { prior ->
       val extId = prior.externalAccountId
-      val canMatchExtId =
-        extId != null && (prior.provider != SyncProvider.MANUAL || isExperianSync)
-      val directMatch =
-        if (canMatchExtId) {
-          fetchedByExtId[extId]?.takeIf { it.provider == prior.provider }
-        } else {
-          null
-        }
-      val legacyExperianMatch =
-        if (
-          directMatch == null &&
-            isExperianSync &&
-            prior.provider == SyncProvider.MANUAL &&
-            extId == null &&
-            ExperianImportParser.isExperianReportUrl(prior.manualSourceUrl)
-        ) {
-          fetchedByExtId.values.firstOrNull { fresh ->
-            val freshExtId = fresh.externalAccountId
-            freshExtId != null &&
-              freshExtId !in usedExtIds &&
-              fresh.category == prior.category &&
-              (prior.institutionId == fresh.institutionId ||
-                normalizeInstitutionKey(prior.institutionName) ==
-                  normalizeInstitutionKey(fresh.institutionName))
+      val freshRecord =
+        extId?.let(fetchedByExtId::get)?.takeIf { it.account.provider == prior.provider }
+          ?: if (prior.provider == SyncProvider.EXPERIAN && extId == null) {
+            val candidates = (fetchedByExtId.values + fetchedWithoutExtId).filter { record ->
+              val fresh = record.account
+              fresh.externalAccountId !in usedExtIds &&
+                fresh.category == prior.category &&
+              canonicalizeLegacyInstitutionId(fresh.institutionId) ==
+                canonicalizeLegacyInstitutionId(prior.institutionId)
+            }
+            candidates.firstOrNull { it.account.accountLabel == prior.accountLabel } ?: candidates.singleOrNull()
+          } else {
+            null
           }
-        } else {
-          null
-        }
-      val fresh = directMatch ?: legacyExperianMatch
+      val fresh = freshRecord?.account
       val matchedExtId = fresh?.externalAccountId
       if (fresh != null && matchedExtId != null && usedExtIds.add(matchedExtId)) {
+        institutionIdRemaps[fresh.institutionId] = prior.institutionId
         fresh.copy(
           id = prior.id,
-          institutionId = fresh.institutionId,
-          institutionName = prior.institutionName.ifBlank { fresh.institutionName },
+          institutionId = prior.institutionId,
           category = prior.category,
           isHidden = prior.isHidden,
           accountLabel = prior.accountLabel.ifBlank { fresh.accountLabel },
-          logoBase64 = fresh.logoBase64 ?: prior.logoBase64,
-          logoUrl = fresh.logoUrl ?: prior.logoUrl,
-          logoAssetName = prior.logoAssetName ?: fresh.logoAssetName,
-          manualSourceUrl = prior.manualSourceUrl ?: fresh.manualSourceUrl,
-          balanceLocator = prior.balanceLocator ?: fresh.balanceLocator,
           paymentDayOfMonth =
             if (prior.reminderAnchorDate != null || prior.paymentDayOfMonth != null) {
               prior.paymentDayOfMonth
@@ -106,41 +93,42 @@ fun mergeProviderAccounts(
           reminderFrequency = prior.reminderFrequency ?: fresh.reminderFrequency,
         )
       } else {
+        if (freshRecord != null && prior.provider == SyncProvider.EXPERIAN) {
+          freshRecord.account.externalAccountId?.let(usedExtIds::add)
+          institutionIdRemaps[freshRecord.account.institutionId] = prior.institutionId
+        }
         prior
       }
     }
 
   val knownIds = merged.mapTo(mutableSetOf()) { it.id }
-  val added =
-    (fetchedByExtId.values.filter { it.externalAccountId !in usedExtIds } + fetchedWithoutExtId)
-      .map { fresh ->
-        val institutionSettings =
-          merged.firstOrNull { prior ->
-            prior.connectionId == connectionId &&
-              prior.provider == fresh.provider &&
-              ((fresh.institutionId != "custom" && prior.institutionId == fresh.institutionId) ||
-                prior.institutionName.equals(fresh.institutionName, ignoreCase = true))
-          }
-        fresh.copy(
-          institutionName =
-            institutionSettings?.institutionName
-              ?: if (fresh.provider == SyncProvider.PLAID) {
-                institutionNameHint?.takeIf { it.isNotBlank() } ?: fresh.institutionName
-              } else {
-                fresh.institutionName
-              },
-          logoAssetName =
-            institutionSettings?.logoAssetName
-              ?: (if (fresh.provider == SyncProvider.PLAID) logoAssetNameHint else null)
-              ?: fresh.logoAssetName,
-          isHidden = fresh.isHidden || fresh.externalAccountId in excludedExternalAccountIds,
-        )
-      }
-      .filter { knownIds.add(it.id) }
+  val addedRecords =
+    (fetchedByExtId.values.filter { it.account.externalAccountId !in usedExtIds } + fetchedWithoutExtId)
+      .filter { record -> knownIds.add(record.account.id) }
+  val added = addedRecords.map { record ->
+    record.account.copy(
+      institutionId = institutionIdRemaps[record.account.institutionId] ?: record.account.institutionId,
+      isHidden = record.account.isHidden || record.account.externalAccountId in excludedExternalAccountIds,
+    )
+  }
+  val institutionMap = existingInstitutions.associateBy { it.id }.toMutableMap()
+  fetchedRecords.forEach { record ->
+    val source = record.institution
+    val institutionId = institutionIdRemaps[source.id] ?: source.id
+    val prior = institutionMap[institutionId]
+    institutionMap[institutionId] =
+      if (prior == null) source.copy(id = institutionId)
+      else prior.copy(
+        logoBase64 = prior.logoBase64 ?: source.logoBase64,
+        logoUrl = prior.logoUrl ?: source.logoUrl,
+        logoAssetName = prior.logoAssetName ?: source.logoAssetName,
+      )
+  }
 
-  return AccountMergeResult(accounts = merged + added, addedAccounts = added)
+  return AccountMergeResult(
+    accounts = merged + added,
+    institutions = institutionMap.values.toList(),
+    addedAccounts = added,
+  )
 }
-
-private fun normalizeInstitutionKey(name: String): String =
-  name.lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }
 

@@ -43,19 +43,20 @@ import com.example.data.model.AccountItem
 import com.example.data.model.CategoryGroup
 import com.example.data.model.DashboardSection
 import com.example.data.model.InstitutionCatalog
-import com.example.data.model.SyncProvider
+import com.example.data.model.InstitutionDestination
+import com.example.data.model.InstitutionItem
 import com.example.data.model.formatCurrencyCents
 import com.example.ui.theme.RavenTonalRoles
 
 @Composable
 fun CategoryGroupSection(
   group: CategoryGroup,
-  linkedApps: Map<String, String>,
+  institutions: List<InstitutionItem>,
   onAccountClick: (AccountItem) -> Unit,
   onHandleInstitutionClick: (List<String>, String, String?, (List<AppInfo>) -> Unit) -> Unit,
   onOpenManualBrowser: (String?) -> Unit,
   onOpenAppPicker: (List<String>, String, List<AppInfo>) -> Unit,
-  onEditInstitution: (AccountItem) -> Unit = {},
+  onEditInstitution: (InstitutionItem) -> Unit = {},
 ) {
   AnimatedVisibility(
     visible = true,
@@ -85,13 +86,16 @@ fun CategoryGroupSection(
         )
       }
 
-      val institutionGroups = OrganizationLogic.groupCategoryAccountsByInstitution(group.accounts)
+      val institutionGroups = OrganizationLogic.groupCategoryAccountsByInstitution(group.accounts, institutions)
+      val institutionsById = institutions.associateBy { it.id }
 
       Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         institutionGroups.forEach { accounts ->
           InstitutionAccountsCard(
             accounts = accounts,
-            linkedApps = linkedApps,
+            institution =
+              institutionsById[accounts.first().institutionId]
+                ?: InstitutionItem(id = accounts.first().institutionId, name = "Institution"),
             onAccountClick = onAccountClick,
             onHandleInstitutionClick = onHandleInstitutionClick,
             onOpenManualBrowser = onOpenManualBrowser,
@@ -107,15 +111,14 @@ fun CategoryGroupSection(
 @Composable
 fun InstitutionAccountsCard(
   accounts: List<AccountItem>,
-  linkedApps: Map<String, String>,
+  institution: InstitutionItem,
   onAccountClick: (AccountItem) -> Unit,
   onHandleInstitutionClick: (List<String>, String, String?, (List<AppInfo>) -> Unit) -> Unit,
   onOpenManualBrowser: (String?) -> Unit,
   onOpenAppPicker: (List<String>, String, List<AppInfo>) -> Unit,
-  onEditInstitution: (AccountItem) -> Unit = {},
+  onEditInstitution: (InstitutionItem) -> Unit = {},
 ) {
-  val institution = accounts.first()
-  val isManualGroup = accounts.all { it.provider == SyncProvider.MANUAL }
+  val websiteDestination = institution.destination as? InstitutionDestination.Website
   Surface(
     shape = RoundedCornerShape(22.dp),
     color = RavenTonalRoles.lowerSheetCard(),
@@ -134,19 +137,19 @@ fun InstitutionAccountsCard(
           modifier =
             Modifier.size(36.dp)
               .clickable {
-                if (isManualGroup) {
-                  onOpenManualBrowser(institution.id)
+                if (websiteDestination != null) {
+                  onOpenManualBrowser(accounts.firstOrNull()?.id)
                 } else {
                   val brand =
-                    InstitutionCatalog.findById(institution.institutionId)
-                      ?: InstitutionCatalog.matchByInstitutionName(institution.institutionName)
+                    InstitutionCatalog.findById(institution.id)
+                      ?: InstitutionCatalog.matchByInstitutionName(institution.name)
                   val accountIds = accounts.map { it.id }
                   onHandleInstitutionClick(
                     accountIds,
-                    institution.institutionName,
+                    institution.name,
                     brand?.domain,
                   ) { apps ->
-                    onOpenAppPicker(accountIds, institution.institutionName, apps)
+                    onOpenAppPicker(accountIds, institution.name, apps)
                   }
                 }
               }
@@ -154,23 +157,18 @@ fun InstitutionAccountsCard(
           contentAlignment = Alignment.Center,
         ) {
           InstitutionLogo(
-            institutionId = institution.institutionId,
-            institutionName = institution.institutionName,
-            linkedPackageName =
-              if (isManualGroup) {
-                null
-              } else {
-                accounts.firstNotNullOfOrNull { linkedApps[it.id]?.takeIf { pkg -> pkg.isNotBlank() } }
-              },
+            institutionId = institution.id,
+            institutionName = institution.name,
+            linkedPackageName = (institution.destination as? InstitutionDestination.App)?.packageName,
             size = 30.dp,
             logoBase64 = institution.logoBase64,
             logoUrl = institution.logoUrl,
-            logoAssetName = accounts.firstNotNullOfOrNull { it.logoAssetName },
+            logoAssetName = institution.logoAssetName,
           )
         }
         Spacer(modifier = Modifier.width(10.dp))
         Text(
-          text = institution.institutionName,
+          text = institution.name,
           style = MaterialTheme.typography.titleMedium,
           fontWeight = FontWeight.SemiBold,
           color = MaterialTheme.colorScheme.onSurface,

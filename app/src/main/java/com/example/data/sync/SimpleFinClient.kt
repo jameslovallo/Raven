@@ -4,6 +4,8 @@ import android.util.Base64
 import com.example.data.model.AccountCategory
 import com.example.data.model.AccountItem
 import com.example.data.model.InstitutionCatalog
+import com.example.data.model.InstitutionItem
+import com.example.data.model.ProviderAccountRecord
 import com.example.data.model.SyncProvider
 import com.example.data.model.customInstitutionId
 import com.example.data.model.institutionIconUrl
@@ -59,7 +61,7 @@ class SimpleFinClient(
       }
     }
 
-  suspend fun fetchAccounts(accessUrl: String, connectionId: String): Result<List<AccountItem>> =
+  suspend fun fetchAccounts(accessUrl: String, connectionId: String): Result<List<ProviderAccountRecord>> =
     withContext(Dispatchers.IO) {
       runCatching {
         val uri = URI(accessUrl.trim())
@@ -90,7 +92,7 @@ class SimpleFinClient(
       }
     }
 
-  internal fun parseAccountsJson(jsonBody: String, connectionId: String): List<AccountItem> {
+  internal fun parseAccountsJson(jsonBody: String, connectionId: String): List<ProviderAccountRecord> {
     val root = JSONObject(jsonBody)
     val errors = root.optJSONArray("errors")
     if (errors != null && errors.length() > 0 && root.optJSONArray("accounts")?.length() == 0) {
@@ -98,7 +100,7 @@ class SimpleFinClient(
     }
     val rawAccounts = root.optJSONArray("accounts") ?: return emptyList()
     val now = System.currentTimeMillis()
-    val result = mutableListOf<AccountItem>()
+    val result = mutableListOf<ProviderAccountRecord>()
 
     for (i in 0 until rawAccounts.length()) {
       val obj = rawAccounts.optJSONObject(i) ?: continue
@@ -116,21 +118,29 @@ class SimpleFinClient(
       val matchedBrand = InstitutionCatalog.matchByInstitutionName(orgName)
       val category = inferCategory(orgName, accountName, balanceDouble, matchedBrand?.defaultCategory)
       val logoUrl = institutionIconUrl(orgDomainOrUrl ?: matchedBrand?.domain)
+      val institutionId = matchedBrand?.id ?: customInstitutionId(orgName)
 
       result +=
-        AccountItem(
-          id = "sf_$extId",
-          institutionId = matchedBrand?.id ?: customInstitutionId(orgName),
-          institutionName = matchedBrand?.name ?: orgName,
-          accountLabel = accountName,
-          category = category,
-          balanceCents = abs((balanceDouble * 100.0).roundToLong()),
-          currency = currency,
-          updatedAtEpochMs = now,
-          provider = SyncProvider.SIMPLEFIN,
-          connectionId = connectionId,
-          externalAccountId = extId,
-          logoUrl = logoUrl,
+        ProviderAccountRecord(
+          account =
+            AccountItem(
+              id = "sf_$extId",
+              institutionId = institutionId,
+              accountLabel = accountName,
+              category = category,
+              balanceCents = abs((balanceDouble * 100.0).roundToLong()),
+              currency = currency,
+              updatedAtEpochMs = now,
+              provider = SyncProvider.SIMPLEFIN,
+              connectionId = connectionId,
+              externalAccountId = extId,
+            ),
+          institution =
+            InstitutionItem(
+              id = institutionId,
+              name = matchedBrand?.name ?: orgName,
+              logoUrl = logoUrl,
+            ),
         )
     }
     return result

@@ -79,6 +79,8 @@ import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.gms.common.api.Status
 import com.example.data.model.AccountCategory
 import com.example.data.model.AccountItem
+import com.example.data.model.InstitutionItem
+import com.example.data.model.canonicalInstitutionId
 import com.example.data.model.formatCurrencyCents
 import java.time.Instant
 import java.time.ZoneOffset
@@ -115,6 +117,7 @@ private data class ExperianAccountEditor(
 @Composable
 fun ExperianImportScreen(
   existingAccounts: List<AccountItem>,
+  institutions: List<InstitutionItem>,
   onClose: () -> Unit,
   onImport: (accounts: List<ExperianAccountDraft>) -> Unit,
 ) {
@@ -398,6 +401,8 @@ fun ExperianImportScreen(
         } else {
           editors =
             found.map { draft ->
+              val institutionId = canonicalInstitutionId(draft.institutionName)
+              val matchedInstitution = institutions.firstOrNull { it.id == institutionId }
               val matchedExisting =
                 existingAccounts.firstOrNull { account ->
                   draft.externalAccountId != null && account.externalAccountId == draft.externalAccountId
@@ -405,11 +410,10 @@ fun ExperianImportScreen(
                   ?: existingAccounts.firstOrNull { account ->
                     account.category == draft.category &&
                       (account.externalAccountId == null || account.externalAccountId == draft.externalAccountId) &&
-                      normalizeInstitution(account.institutionName) ==
-                        normalizeInstitution(draft.institutionName)
+                      account.institutionId == institutionId
                   }
               ExperianAccountEditor(
-                institutionName = matchedExisting?.institutionName ?: draft.institutionName,
+                institutionName = matchedInstitution?.name ?: draft.institutionName,
                 accountLabel =
                   matchedExisting?.accountLabel?.ifBlank { draft.accountLabel }
                     ?: draft.accountLabel,

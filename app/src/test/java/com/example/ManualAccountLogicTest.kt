@@ -2,15 +2,13 @@ package com.example
 
 import com.example.core.AccountEditLogic
 import com.example.data.crypto.YamlCryptoEngine
-import com.example.data.manual.BalanceLocator
-import com.example.data.manual.BalanceLocatorBuilder
-import com.example.data.manual.CapturedElement
 import com.example.data.manual.CurrencyParser
-import com.example.data.manual.EXPERIAN_REPORT_URL
 import com.example.data.manual.ExperianAccountDraft
 import com.example.data.manual.PaymentReminderSchedule
 import com.example.data.model.AccountCategory
 import com.example.data.model.AccountItem
+import com.example.data.model.InstitutionDestination
+import com.example.data.model.InstitutionItem
 import com.example.data.model.ReminderFrequency
 import com.example.data.model.SyncProvider
 import java.time.LocalDate
@@ -24,67 +22,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ManualAccountLogicTest {
-
-  // --- Locator selection ---
-
-  @Test
-  fun `stable id is preferred, then stable attributes, then css path`() {
-    val locator =
-      BalanceLocatorBuilder.build(
-        CapturedElement(
-          tag = "span",
-          id = "current-balance",
-          attributes = mapOf("data-testid" to "balance-amount", "aria-label" to "Current balance"),
-          cssPath = "#summary > div:nth-of-type(2) > span",
-          labelText = "Current balance",
-          copiedText = "$1,234.56",
-        )
-      )
-    assertEquals(
-      listOf(
-        "#current-balance",
-        "span[data-testid=\"balance-amount\"]",
-        "span[aria-label=\"Current balance\"]",
-        "#summary > div:nth-of-type(2) > span",
-      ),
-      locator.selectors,
-    )
-    assertEquals("Current balance", locator.labelText)
-    assertEquals("$#,###.##", locator.valueShape)
-  }
-
-  @Test
-  fun `generated ids and attributes containing the amount are skipped`() {
-    val locator =
-      BalanceLocatorBuilder.build(
-        CapturedElement(
-          tag = "div",
-          id = ":r1a:",
-          attributes = mapOf("aria-label" to "Balance $1,234.56", "data-testid" to "acct-88412093"),
-          cssPath = "body > main > div:nth-of-type(3)",
-          copiedText = "1,234.56",
-        )
-      )
-    assertEquals(listOf("body > main > div:nth-of-type(3)"), locator.selectors)
-  }
-
-  @Test
-  fun `stable token heuristics`() {
-    assertTrue(BalanceLocatorBuilder.isStableToken("availableBalance"))
-    assertTrue(BalanceLocatorBuilder.isStableToken("acct-balance-2"))
-    assertFalse(BalanceLocatorBuilder.isStableToken("css-1q2w3e"))
-    assertFalse(BalanceLocatorBuilder.isStableToken("3f2b8c1e-12ab-4cde-9f00-1234567890ab"))
-    assertFalse(BalanceLocatorBuilder.isStableToken("ember1234"))
-    assertFalse(BalanceLocatorBuilder.isStableToken(""))
-  }
-
-  @Test
-  fun `locator survives json roundtrip and bad json is ignored`() {
-    val locator = BalanceLocator(listOf("#a", "span[name=\"b\"]"), "Balance", "$#.##")
-    assertEquals(locator, BalanceLocator.fromJson(locator.toJson()))
-    assertNull(BalanceLocator.fromJson("not json"))
-    assertNull(BalanceLocator.fromJson(null))
-  }
 
   // --- Currency parsing ---
 
@@ -193,7 +130,6 @@ class ManualAccountLogicTest {
       AccountItem(
         id = "m1",
         institutionId = "custom",
-        institutionName = "Local CU",
         category = AccountCategory.CHECKING,
         balanceCents = 0L,
         provider = SyncProvider.MANUAL,
@@ -208,7 +144,6 @@ class ManualAccountLogicTest {
       AccountItem(
         id = "m2",
         institutionId = "custom",
-        institutionName = "Card",
         category = AccountCategory.CREDIT_CARDS,
         balanceCents = 0L,
         provider = SyncProvider.MANUAL,
@@ -225,48 +160,39 @@ class ManualAccountLogicTest {
   // --- Storage ---
 
   @Test
-  fun `manual account fields, asset name, and reminder schedule survive yaml roundtrip without image binary`() {
+  fun `institution website and account reminder schedule survive yaml roundtrip`() {
     val account =
       AccountItem(
         id = "m1",
         institutionId = "custom",
-        institutionName = "Local CU",
         category = AccountCategory.LOANS_MORTGAGE,
         balanceCents = 1000,
         provider = SyncProvider.MANUAL,
-        logoAssetName = "img_custom_bank.png",
-        manualSourceUrl = "https://example.com/accounts",
-        balanceLocator = BalanceLocator(listOf("#bal")).toJson(),
         paymentDayOfMonth = 15,
         reminderAnchorDate = "2026-12-15",
         reminderFrequency = ReminderFrequency.WEEKLY,
       )
-    val yaml = YamlCryptoEngine.encodeConfigYaml(listOf(account))
+    val institution =
+      InstitutionItem(
+        id = "custom",
+        name = "Local CU",
+        logoAssetName = "img_custom_bank.png",
+        destination = InstitutionDestination.Website("https://example.com/accounts"),
+      )
+    val yaml = YamlCryptoEngine.encodeConfigYaml(listOf(account), institutions = listOf(institution))
     assertFalse(yaml.contains("iVBORw0KGgo"))
-    val decoded = YamlCryptoEngine.decodeConfigYaml(yaml).accounts.single()
-    assertEquals(account.manualSourceUrl, decoded.manualSourceUrl)
-    assertEquals(account.balanceLocator, decoded.balanceLocator)
+    val payload = YamlCryptoEngine.decodeConfigYaml(yaml)
+    val decoded = payload.accounts.single()
+    assertEquals(institution, payload.institutions.single())
     assertEquals(15, decoded.paymentDayOfMonth)
-    assertEquals("img_custom_bank.png", decoded.logoAssetName)
     assertEquals("2026-12-15", decoded.reminderAnchorDate)
     assertEquals(ReminderFrequency.WEEKLY, decoded.reminderFrequency)
 
-    val legacy =
-      account.copy(
-        logoAssetName = null,
-        manualSourceUrl = null,
-        balanceLocator = null,
-        paymentDayOfMonth = null,
-        reminderAnchorDate = null,
-        reminderFrequency = null,
-      )
-    val legacyDecoded = YamlCryptoEngine.decodeConfigYaml(YamlCryptoEngine.encodeConfigYaml(listOf(legacy))).accounts.single()
-    assertNull(legacyDecoded.logoAssetName)
-    assertNull(legacyDecoded.manualSourceUrl)
-    assertNull(legacyDecoded.balanceLocator)
-    assertNull(legacyDecoded.paymentDayOfMonth)
-    assertNull(legacyDecoded.reminderAnchorDate)
-    assertNull(legacyDecoded.reminderFrequency)
+    val noReminder = account.copy(paymentDayOfMonth = null, reminderAnchorDate = null, reminderFrequency = null)
+    val noReminderDecoded = YamlCryptoEngine.decodeConfigYaml(YamlCryptoEngine.encodeConfigYaml(listOf(noReminder))).accounts.single()
+    assertNull(noReminderDecoded.paymentDayOfMonth)
+    assertNull(noReminderDecoded.reminderAnchorDate)
+    assertNull(noReminderDecoded.reminderFrequency)
   }
 
   @Test
@@ -288,15 +214,15 @@ class ManualAccountLogicTest {
         id = "experian_1",
       )
 
-    assertEquals(123456L, account.balanceCents)
-    assertEquals(1_767_225_600_000L, account.updatedAtEpochMs)
-    assertEquals(reportedAt, account.sourceReportedAtEpochMs)
-    assertEquals("2026-01-10", account.reminderAnchorDate)
-    assertEquals(ReminderFrequency.MONTHLY, account.reminderFrequency)
-    assertEquals(EXPERIAN_REPORT_URL, account.manualSourceUrl)
+    assertEquals(123456L, account.account.balanceCents)
+    assertEquals(1_767_225_600_000L, account.account.updatedAtEpochMs)
+    assertEquals(reportedAt, account.account.sourceReportedAtEpochMs)
+    assertEquals("2026-01-10", account.account.reminderAnchorDate)
+    assertEquals(ReminderFrequency.MONTHLY, account.account.reminderFrequency)
+    assertEquals(SyncProvider.EXPERIAN, account.account.provider)
 
     val restored =
-      YamlCryptoEngine.decodeConfigYaml(YamlCryptoEngine.encodeConfigYaml(listOf(account)))
+      YamlCryptoEngine.decodeConfigYaml(YamlCryptoEngine.encodeConfigYaml(listOf(account.account)))
         .accounts
         .single()
     assertEquals(reportedAt, restored.sourceReportedAtEpochMs)
@@ -314,9 +240,9 @@ class ManualAccountLogicTest {
         nowEpochMs = 1_767_225_600_000L,
         id = "experian_2",
       )
-    assertEquals("2025-01-03", defaulted.reminderAnchorDate)
-    assertEquals(ReminderFrequency.MONTHLY, defaulted.reminderFrequency)
-    assertEquals(3, defaulted.paymentDayOfMonth)
+    assertEquals("2025-01-03", defaulted.account.reminderAnchorDate)
+    assertEquals(ReminderFrequency.MONTHLY, defaulted.account.reminderFrequency)
+    assertEquals(3, defaulted.account.paymentDayOfMonth)
 
     val fallbackDate =
       AccountEditLogic.createExperianAccount(
@@ -330,59 +256,11 @@ class ManualAccountLogicTest {
         nowEpochMs = LocalDate.of(2026, 12, 8).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
         id = "experian_3",
       )
-    assertEquals("2026-12-08", fallbackDate.reminderAnchorDate)
-    assertEquals(ReminderFrequency.MONTHLY, fallbackDate.reminderFrequency)
-    assertEquals(8, fallbackDate.paymentDayOfMonth)
+    assertEquals("2026-12-08", fallbackDate.account.reminderAnchorDate)
+    assertEquals(ReminderFrequency.MONTHLY, fallbackDate.account.reminderFrequency)
+    assertEquals(8, fallbackDate.account.paymentDayOfMonth)
   }
 
-  @Test
-  fun `createManualAccount prefers uploaded logoAssetName over favicon url and wires reminder fields`() {
-    val createdWithAsset =
-      AccountEditLogic.createManualAccount(
-        title = "Neighborhood CU",
-        category = AccountCategory.CHECKING,
-        accountLabel = "Primary Checking",
-        logoAssetName = "img_123.png",
-        websiteUrl = "https://neighborhood.example.com",
-        reminderDate = LocalDate.of(2026, 12, 10),
-        reminderFrequency = ReminderFrequency.WEEKLY,
-        id = "manual_1",
-      )
-    assertEquals("img_123.png", createdWithAsset.logoAssetName)
-    assertEquals("Primary Checking", createdWithAsset.accountLabel)
-    assertNull(createdWithAsset.logoUrl)
-    assertEquals("2026-12-10", createdWithAsset.reminderAnchorDate)
-    assertEquals(ReminderFrequency.WEEKLY, createdWithAsset.reminderFrequency)
-    assertNull(createdWithAsset.paymentDayOfMonth)
-
-    val createdMonthly =
-      AccountEditLogic.createManualAccount(
-        title = "Auto Loan",
-        category = AccountCategory.LOANS_MORTGAGE,
-        logoAssetName = null,
-        websiteUrl = "https://loan.example.com",
-        reminderDate = LocalDate.of(2026, 12, 22),
-        reminderFrequency = ReminderFrequency.MONTHLY,
-        id = "manual_2",
-      )
-    assertNull(createdMonthly.logoAssetName)
-    assertTrue(createdMonthly.logoUrl?.contains("loan.example.com") == true)
-    assertEquals("2026-12-22", createdMonthly.reminderAnchorDate)
-    assertEquals(ReminderFrequency.MONTHLY, createdMonthly.reminderFrequency)
-    assertEquals(22, createdMonthly.paymentDayOfMonth)
-  }
-
-  @Test
-  fun `manual browser scripts include tap capture, disarm, and TreeWalker locator`() {
-    val capture = com.example.ui.browser.ManualBrowserScripts.CAPTURE
-    assertTrue(capture.contains("__rvPickBalanceTarget"))
-    assertTrue(capture.contains("__ravenPickActive = true"))
-    assertTrue(com.example.ui.browser.ManualBrowserScripts.DISARM_CAPTURE.contains("false"))
-
-    val locate = com.example.ui.browser.ManualBrowserScripts.locate(BalanceLocator(listOf("#bal"), "Current balance", "$#,###.##").toJson())
-    assertTrue(locate.contains("createTreeWalker"))
-    assertTrue(locate.contains("onBalanceText"))
-  }
 
   @Test
   fun `last sync timestamp formats never, just now, and older dates`() {

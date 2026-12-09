@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import android.Manifest
-import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -20,7 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Language
@@ -48,14 +46,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.core.AccountEditLogic
-import com.example.data.manual.ExperianImportParser
 import com.example.data.manual.PaymentReminderSchedule
 import com.example.data.model.AccountCategory
 import com.example.data.model.AccountItem
+import com.example.data.model.InstitutionDestination
+import com.example.data.model.InstitutionItem
 import com.example.data.model.ReminderFrequency
 import com.example.data.model.SyncProvider
 import com.example.data.model.formatCurrencyCents
@@ -64,12 +61,12 @@ import com.example.ui.components.CategoryDropdownField
 import com.example.ui.components.InstitutionLogo
 import com.example.ui.components.ReminderScheduleRow
 import java.time.LocalDate
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditAccountSheet(
   account: AccountItem,
+  institution: InstitutionItem,
   linkedPackageName: String? = null,
   onDismiss: () -> Unit,
   onUpdate: (
@@ -77,23 +74,16 @@ fun EditAccountSheet(
     institutionName: String,
     accountLabel: String,
     category: AccountCategory,
-    balanceCents: Long,
   ) -> Unit,
   onSetAccountHidden: (String, Boolean) -> Unit,
-  onSaveManualSettings: (
+  onSaveAccountReminder: (
     accountId: String,
-    websiteUrl: String?,
     reminderDate: LocalDate?,
     reminderFrequency: ReminderFrequency?,
-    resetBalanceLocation: Boolean,
-    newImageUri: Uri?,
-    clearUploadedImage: Boolean,
-  ) -> Unit = { _, _, _, _, _, _, _ -> },
+  ) -> Unit = { _, _, _ -> },
   onOpenWebsite: (String) -> Unit = {},
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-  val isManual = account.provider == SyncProvider.MANUAL
-  val isExperian = isManual && ExperianImportParser.isExperianReportUrl(account.manualSourceUrl)
   val context = LocalContext.current
 
   val initialSchedule =
@@ -102,15 +92,11 @@ fun EditAccountSheet(
   var reminderFrequency by remember(account.id) {
     mutableStateOf(initialSchedule?.frequency ?: ReminderFrequency.MONTHLY)
   }
-  var resetLocation by remember(account.id) { mutableStateOf(false) }
 
   val notificationPermission =
     rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
   var labelInput by remember(account.id) { mutableStateOf(account.accountLabel) }
   var category by remember(account.id) { mutableStateOf(account.category) }
-  var balanceInput by remember(account.id) {
-    mutableStateOf(String.format(Locale.US, "%.2f", account.balanceCents / 100.0))
-  }
 
   val primaryTitle =
     labelInput.trim().ifBlank { account.accountLabel.ifBlank { category.displayName } }
@@ -132,11 +118,11 @@ fun EditAccountSheet(
       Row(verticalAlignment = Alignment.CenterVertically) {
         InstitutionLogo(
           institutionId = account.institutionId,
-          institutionName = account.institutionName,
+          institutionName = institution.name,
           size = 46.dp,
-          logoBase64 = account.logoBase64,
-          logoUrl = account.logoUrl,
-          logoAssetName = account.logoAssetName,
+          logoBase64 = institution.logoBase64,
+          logoUrl = institution.logoUrl,
+          logoAssetName = institution.logoAssetName,
           linkedPackageName = linkedPackageName,
         )
         Spacer(modifier = Modifier.width(14.dp))
@@ -153,10 +139,11 @@ fun EditAccountSheet(
             when (account.provider) {
               SyncProvider.PLAID -> "Plaid"
               SyncProvider.SIMPLEFIN -> "SimpleFIN"
-              SyncProvider.MANUAL -> if (isExperian) "Experian" else "Custom"
+              SyncProvider.EXPERIAN -> "Experian"
+              SyncProvider.MANUAL -> "Legacy manual"
             }
           Text(
-            text = "${account.institutionName} · $providerLabel",
+            text = "${institution.name} · $providerLabel",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
@@ -178,51 +165,32 @@ fun EditAccountSheet(
       }
 
       Spacer(modifier = Modifier.height(16.dp))
-      if (isManual) {
-        OutlinedTextField(
-          value = balanceInput,
-          onValueChange = { input ->
-            if (input.matches(Regex("^\\d*\\.?\\d{0,2}$"))) {
-              balanceInput = input
-            }
-          },
-          label = {
-            Text(if (category.isLiability) "Current balance owed (USD)" else "Current balance (USD)")
-          },
-          prefix = { Text("$") },
-          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-          singleLine = true,
-          shape = RoundedCornerShape(16.dp),
-          modifier = Modifier.fillMaxWidth().testTag("edit_balance_input"),
-        )
-      } else {
-        Surface(
-          shape = RoundedCornerShape(16.dp),
-          color = MaterialTheme.colorScheme.surfaceContainer,
-          modifier = Modifier.fillMaxWidth().testTag("readonly_synced_balance"),
+      Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth().testTag("readonly_account_balance"),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
         ) {
-          Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Text(
-              text = "Synced balance",
-              style = MaterialTheme.typography.bodyMedium,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-              text =
-                formatCurrencyCents(
-                  cents = account.balanceCents,
-                  currencyCode = account.currency,
-                  showNegativeSign = category.isLiability,
-                ),
-              style = MaterialTheme.typography.titleMedium,
-              fontWeight = FontWeight.SemiBold,
-              color = MaterialTheme.colorScheme.onSurface,
-            )
-          }
+          Text(
+            text = "Current balance",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          Text(
+            text =
+              formatCurrencyCents(
+                cents = account.balanceCents,
+                currencyCode = account.currency,
+                showNegativeSign = category.isLiability,
+              ),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+          )
         }
       }
       Spacer(modifier = Modifier.height(10.dp))
@@ -258,69 +226,43 @@ fun EditAccountSheet(
       )
       Spacer(modifier = Modifier.height(18.dp))
 
-      if (isManual) {
+      if (institution.destination is InstitutionDestination.Website) {
         Text(
-          text = "Balance capture",
+          text = "Institution website",
           style = MaterialTheme.typography.titleMedium,
           fontWeight = FontWeight.SemiBold,
           color = MaterialTheme.colorScheme.primary,
         )
         Spacer(modifier = Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          Text(
-            text =
-              if (account.balanceLocator == null) "Balance location not set"
-              else "Balance location saved",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
-          )
-          if (account.balanceLocator != null) {
-            TextButton(onClick = { resetLocation = !resetLocation }) {
-              Text(if (resetLocation) "Keep" else "Forget")
-            }
-          }
-        }
-        if (account.manualSourceUrl != null) {
-          OutlinedButton(
-            onClick = { onOpenWebsite(account.id) },
-            shape = RoundedCornerShape(18.dp),
-            modifier = Modifier.fillMaxWidth().testTag("manual_open_website"),
-          ) {
-            Icon(Icons.Rounded.Language, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(if (isExperian) "Open Experian report" else "Open website")
-          }
+        OutlinedButton(
+          onClick = { onOpenWebsite(account.id) },
+          shape = RoundedCornerShape(18.dp),
+          modifier = Modifier.fillMaxWidth().testTag("manual_open_website"),
+        ) {
+          Icon(Icons.Rounded.Language, contentDescription = null, modifier = Modifier.size(18.dp))
+          Spacer(modifier = Modifier.width(8.dp))
+          Text("Open website")
         }
         Spacer(modifier = Modifier.height(18.dp))
       }
 
-      val manualParsedCents =
-        if (isManual) AccountEditLogic.parseDollarsToCents(balanceInput) else account.balanceCents
-
       Button(
         onClick = {
-          if (manualParsedCents != null) {
-            if (
-              reminderDate != null &&
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                !PaymentReminders.canPostNotifications(context)
-            ) {
-              notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-            }
-            onSaveManualSettings(
-              account.id,
-              account.manualSourceUrl,
-              reminderDate,
-              if (reminderDate != null) reminderFrequency else null,
-              resetLocation,
-              null,
-              false,
-            )
-            onUpdate(account.id, account.institutionName, labelInput, category, manualParsedCents)
+          if (
+            reminderDate != null &&
+              Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+              !PaymentReminders.canPostNotifications(context)
+          ) {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
           }
+          onSaveAccountReminder(
+            account.id,
+            reminderDate,
+            if (reminderDate != null) reminderFrequency else null,
+          )
+          onUpdate(account.id, institution.name, labelInput, category)
         },
-        enabled = manualParsedCents != null,
+        enabled = true,
         shape = RoundedCornerShape(18.dp),
         modifier = Modifier.fillMaxWidth().height(52.dp).testTag("update_account_button"),
       ) {

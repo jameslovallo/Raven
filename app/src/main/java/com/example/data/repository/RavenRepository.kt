@@ -13,7 +13,9 @@ import com.example.data.crypto.LocalVaultStorage
 import com.example.data.crypto.RavenConfigPayload
 import com.example.data.crypto.YamlCryptoEngine
 import com.example.data.model.AccountItem
+import com.example.data.model.InstitutionItem
 import com.example.data.model.LinkedConnection
+import com.example.data.model.ProviderAccountRecord
 import com.example.data.model.SyncMetadata
 import com.example.data.model.SyncProvider
 import com.example.data.sync.AccountMergeResult
@@ -117,8 +119,11 @@ class RavenRepository(private val context: Context) {
   suspend fun loadPayload(): RavenConfigPayload =
     withContext(Dispatchers.IO) { vaultStorage.loadPayload() }
 
-  suspend fun savePayload(accounts: List<AccountItem>, connections: List<LinkedConnection>) =
-    withContext(Dispatchers.IO) { vaultStorage.savePayload(accounts, connections) }
+  suspend fun savePayload(
+    accounts: List<AccountItem>,
+    connections: List<LinkedConnection>,
+    institutions: List<InstitutionItem>,
+  ) = withContext(Dispatchers.IO) { vaultStorage.savePayload(accounts, connections, institutions) }
 
   suspend fun setPassphrase(passphrase: String) {
     val encrypted = vaultStorage.encryptSecretString(passphrase) ?: passphrase
@@ -166,22 +171,21 @@ class RavenRepository(private val context: Context) {
     accounts: List<AccountItem>,
     connections: List<LinkedConnection>,
     passphrase: String,
-    linkedApps: Map<String, String>? = null,
+    institutions: List<InstitutionItem> = emptyList(),
   ): Result<Unit> {
     val folderUri =
       context.ravenSyncDataStore.data.first()[Keys.LOCAL_FOLDER_URI]
         ?: return Result.failure(IllegalStateException("Choose a local sync folder first"))
-    val appsToSave = linkedApps ?: linkedAppsFlow.first()
     val encryptedYaml =
       withContext(Dispatchers.Default) {
         YamlCryptoEngine.encryptYamlConfig(
           accounts = accounts,
           passphrase = passphrase.toCharArray(),
           connections = connections,
-          linkedApps = appsToSave,
+          institutions = institutions,
         )
       }
-    val referencedAssets = InstitutionAssetStore.collectReferencedAssetNames(accounts, connections)
+    val referencedAssets = InstitutionAssetStore.collectReferencedAssetNames(institutions)
     return localSyncManager.writeEncryptedConfig(folderUri, encryptedYaml).onSuccess {
       localSyncManager.syncAssetsToFolder(folderUri, assetStore, referencedAssets)
       recordSyncedNow()
@@ -197,13 +201,10 @@ class RavenRepository(private val context: Context) {
         withContext(Dispatchers.Default) {
           YamlCryptoEngine.decryptYamlConfig(encryptedYaml, passphrase.toCharArray())
         }
-      val referencedAssets =
-        InstitutionAssetStore.collectReferencedAssetNames(payload.accounts, payload.connections)
+      val referencedAssets = InstitutionAssetStore.collectReferencedAssetNames(payload.institutions)
       localSyncManager.pullAssetsFromFolder(folderUri, assetStore, referencedAssets)
-      savePayload(payload.accounts, payload.connections)
-      if (payload.hasLinkedAppsSection) {
-        saveLinkedApps(payload.linkedApps)
-      }
+      savePayload(payload.accounts, payload.connections, payload.institutions)
+      saveLinkedApps(emptyMap())
       recordSyncedNow()
       payload
     }
@@ -214,19 +215,18 @@ class RavenRepository(private val context: Context) {
     accounts: List<AccountItem>,
     connections: List<LinkedConnection>,
     passphrase: String,
-    linkedApps: Map<String, String>? = null,
+    institutions: List<InstitutionItem> = emptyList(),
   ): Result<String> {
-    val appsToSave = linkedApps ?: linkedAppsFlow.first()
     val encryptedYaml =
       withContext(Dispatchers.Default) {
         YamlCryptoEngine.encryptYamlConfig(
           accounts = accounts,
           passphrase = passphrase.toCharArray(),
           connections = connections,
-          linkedApps = appsToSave,
+          institutions = institutions,
         )
       }
-    val referencedAssets = InstitutionAssetStore.collectReferencedAssetNames(accounts, connections)
+    val referencedAssets = InstitutionAssetStore.collectReferencedAssetNames(institutions)
     return driveSyncManager.uploadEncryptedConfig(accessToken, encryptedYaml).onSuccess { fileId ->
       referencedAssets.forEach { assetName ->
         assetStore.readAssetBytes(assetName)?.let { bytes ->
@@ -247,8 +247,7 @@ class RavenRepository(private val context: Context) {
         withContext(Dispatchers.Default) {
           YamlCryptoEngine.decryptYamlConfig(encryptedYaml, passphrase.toCharArray())
         }
-      val referencedAssets =
-        InstitutionAssetStore.collectReferencedAssetNames(payload.accounts, payload.connections)
+      val referencedAssets = InstitutionAssetStore.collectReferencedAssetNames(payload.institutions)
       referencedAssets.forEach { assetName ->
         if (assetStore.resolveExistingFile(assetName) == null) {
           driveSyncManager.downloadStaticAsset(accessToken, assetName).onSuccess { bytes ->
@@ -256,10 +255,8 @@ class RavenRepository(private val context: Context) {
           }
         }
       }
-      savePayload(payload.accounts, payload.connections)
-      if (payload.hasLinkedAppsSection) {
-        saveLinkedApps(payload.linkedApps)
-      }
+      savePayload(payload.accounts, payload.connections, payload.institutions)
+      saveLinkedApps(emptyMap())
       markDriveAuthorized(true)
       recordSyncedNow()
       payload
@@ -268,38 +265,39 @@ class RavenRepository(private val context: Context) {
 
   fun mergeSyncedAccounts(
     existingAccounts: List<AccountItem>,
+    existingInstitutions: List<InstitutionItem>,
     connectionId: String,
-    fetchedAccounts: List<AccountItem>,
+    fetchedRecords: List<ProviderAccountRecord>,
     excludedExternalAccountIds: Set<String> = emptySet(),
     permanentlyRemovedExternalAccountIds: Set<String> = emptySet(),
-    institutionNameHint: String? = null,
-    logoAssetNameHint: String? = null,
   ): AccountMergeResult =
     mergeProviderAccounts(
       existingAccounts,
+      existingInstitutions,
       connectionId,
-      fetchedAccounts,
+      fetchedRecords,
       excludedExternalAccountIds,
       permanentlyRemovedExternalAccountIds,
-      institutionNameHint,
-      logoAssetNameHint,
     )
 
   suspend fun refreshLiveConnections(
     currentAccounts: List<AccountItem>,
+    currentInstitutions: List<InstitutionItem>,
     connections: List<LinkedConnection>,
   ): RefreshOutcome {
     var workingAccounts = currentAccounts
+    var workingInstitutions = currentInstitutions
     val updatedConnections = mutableListOf<LinkedConnection>()
     var successCount = 0
     var newAccountCount = 0
     val errors = mutableListOf<String>()
 
     for (conn in connections) {
-      var logoBase64 = conn.logoBase64
-      var logoUrl = conn.logoUrl
+      val institution = workingInstitutions.firstOrNull { it.id == conn.institutionId }
+      var logoBase64 = institution?.logoBase64
+      var logoUrl = institution?.logoUrl
       if (conn.provider == SyncProvider.PLAID && logoBase64.isNullOrBlank() && logoUrl.isNullOrBlank()) {
-        val visuals = plaidClient.fetchInstitutionVisuals(conn.credential).getOrNull()
+        val visuals = plaidClient.fetchInstitutionVisuals(conn.credential, conn.providerInstitutionId).getOrNull()
         if (visuals != null) {
           logoBase64 = visuals.logoBase64
           logoUrl = visuals.logoUrl
@@ -312,14 +310,14 @@ class RavenRepository(private val context: Context) {
             plaidClient.fetchBalances(
               accessToken = conn.credential,
               connectionId = conn.id,
-              institutionIdHint = conn.institutionId,
-              institutionNameHint = conn.institutionName,
+              institutionIdHint = conn.institutionId.orEmpty(),
+              institutionNameHint = institution?.name ?: "Connected Institution",
               logoBase64 = logoBase64,
               logoUrl = logoUrl,
             )
           SyncProvider.SIMPLEFIN ->
             simpleFinClient.fetchAccounts(accessUrl = conn.credential, connectionId = conn.id)
-          SyncProvider.MANUAL -> Result.success(emptyList())
+          SyncProvider.MANUAL, SyncProvider.EXPERIAN -> Result.success(emptyList())
         }
 
       result
@@ -327,33 +325,29 @@ class RavenRepository(private val context: Context) {
           val merge =
             mergeSyncedAccounts(
               workingAccounts,
+              workingInstitutions,
               conn.id,
               fetched,
               conn.excludedExternalAccountIds.toSet(),
               conn.permanentlyRemovedExternalAccountIds.toSet(),
-              institutionNameHint = conn.institutionName.takeIf { conn.provider == SyncProvider.PLAID },
-              logoAssetNameHint = conn.logoAssetName,
             )
           workingAccounts = merge.accounts
+          workingInstitutions = merge.institutions
           newAccountCount += merge.addedAccounts.size
-          updatedConnections +=
-            conn.copy(
-              lastSyncedEpochMs = System.currentTimeMillis(),
-              logoBase64 = logoBase64 ?: conn.logoBase64,
-              logoUrl = logoUrl ?: conn.logoUrl,
-            )
+          updatedConnections += conn.copy(lastSyncedEpochMs = System.currentTimeMillis())
           successCount++
         }
         .onFailure { err ->
           updatedConnections += conn
-          errors += "${conn.institutionName}: ${err.message ?: "sync error"}"
+          errors += "${institution?.name ?: conn.provider.name}: ${err.message ?: "sync error"}"
         }
     }
 
-    savePayload(workingAccounts, updatedConnections)
+    savePayload(workingAccounts, updatedConnections, workingInstitutions)
     return RefreshOutcome(
       accounts = workingAccounts,
       connections = updatedConnections,
+      institutions = workingInstitutions,
       refreshedCount = successCount,
       newAccountCount = newAccountCount,
       errors = errors,
@@ -363,6 +357,7 @@ class RavenRepository(private val context: Context) {
   data class RefreshOutcome(
     val accounts: List<AccountItem>,
     val connections: List<LinkedConnection>,
+    val institutions: List<InstitutionItem>,
     val refreshedCount: Int,
     val newAccountCount: Int,
     val errors: List<String>,

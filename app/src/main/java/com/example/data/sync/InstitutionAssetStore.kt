@@ -4,8 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
-import com.example.data.model.AccountItem
-import com.example.data.model.LinkedConnection
+import com.example.data.model.InstitutionItem
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.UUID
@@ -111,12 +110,9 @@ class InstitutionAssetStore(private val context: Context) {
     }
 
     fun collectReferencedAssetNames(
-      accounts: List<AccountItem>,
-      connections: List<LinkedConnection>,
+      institutions: List<InstitutionItem>,
     ): Set<String> {
-      val fromAccounts = accounts.mapNotNull { it.logoAssetName?.takeIf { name -> name.isNotBlank() } }
-      val fromConns = connections.mapNotNull { it.logoAssetName?.takeIf { name -> name.isNotBlank() } }
-      return (fromAccounts + fromConns).map { File(it).name }.toSet()
+      return institutions.mapNotNull { it.logoAssetName?.takeIf(String::isNotBlank) }.map { File(it).name }.toSet()
     }
   }
 }

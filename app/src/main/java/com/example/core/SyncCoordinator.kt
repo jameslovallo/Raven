@@ -4,8 +4,11 @@ import android.net.Uri
 import com.example.data.manual.EXPERIAN_CONNECTION_ID
 import com.example.data.model.AccountItem
 import com.example.data.model.InstitutionCatalog
+import com.example.data.model.InstitutionItem
 import com.example.data.model.LinkedConnection
+import com.example.data.model.ProviderAccountRecord
 import com.example.data.model.SyncProvider
+import com.example.data.model.customInstitutionId
 import com.example.data.repository.RavenRepository
 import com.example.data.sync.GoogleDriveAppDataSyncManager
 import com.example.data.sync.PlaidProductFocus
@@ -25,6 +28,7 @@ sealed interface SyncWorkflowOutcome {
     val accounts: List<AccountItem>,
     val connections: List<LinkedConnection>,
     val statusMessage: String,
+    val institutions: List<InstitutionItem>? = null,
     val shouldSyncReminders: Boolean = false,
   ) : SyncWorkflowOutcome
 
@@ -34,12 +38,14 @@ sealed interface SyncWorkflowOutcome {
     val passphrase: String,
     val partialAccounts: List<AccountItem>? = null,
     val partialConnections: List<LinkedConnection>? = null,
+    val partialInstitutions: List<InstitutionItem>? = null,
   ) : SyncWorkflowOutcome
 
   data class Error(
     val message: String,
     val accounts: List<AccountItem>? = null,
     val connections: List<LinkedConnection>? = null,
+    val institutions: List<InstitutionItem>? = null,
   ) : SyncWorkflowOutcome
 }
 
@@ -54,6 +60,7 @@ class SyncCoordinator(private val repository: RavenRepository) {
     institutionName: String?,
     currentAccounts: List<AccountItem>,
     currentConnections: List<LinkedConnection>,
+    currentInstitutions: List<InstitutionItem> = emptyList(),
   ): SyncWorkflowOutcome {
     val exchange =
       repository.plaidClient.exchangePublicToken(publicToken).getOrElse { err ->
@@ -71,7 +78,15 @@ class SyncCoordinator(private val repository: RavenRepository) {
         ?: visuals?.name?.takeIf { it.isNotBlank() }
         ?: "Connected Institution"
     val matched = InstitutionCatalog.matchByInstitutionName(instName)
-    val resolvedInstId = matched?.id ?: institutionId?.takeIf { it.isNotBlank() } ?: "custom"
+    val resolvedInstName = matched?.name ?: instName
+    val resolvedInstId = matched?.id ?: customInstitutionId(instName)
+    val institution =
+      InstitutionItem(
+        id = resolvedInstId,
+        name = resolvedInstName,
+        logoBase64 = visuals?.logoBase64,
+        logoUrl = visuals?.logoUrl,
+      )
     val connectionId = "plaid_${exchange.itemId}"
 
     val newConnection =
@@ -79,10 +94,8 @@ class SyncCoordinator(private val repository: RavenRepository) {
         id = connectionId,
         provider = SyncProvider.PLAID,
         institutionId = resolvedInstId,
-        institutionName = matched?.name ?: instName,
+        providerInstitutionId = institutionId,
         credential = exchange.accessToken,
-        logoBase64 = visuals?.logoBase64,
-        logoUrl = visuals?.logoUrl,
       )
 
     return repository.plaidClient
@@ -90,7 +103,7 @@ class SyncCoordinator(private val repository: RavenRepository) {
         accessToken = exchange.accessToken,
         connectionId = connectionId,
         institutionIdHint = resolvedInstId,
-        institutionNameHint = instName,
+        institutionNameHint = resolvedInstName,
         logoBase64 = visuals?.logoBase64,
         logoUrl = visuals?.logoUrl,
       )
@@ -98,28 +111,36 @@ class SyncCoordinator(private val repository: RavenRepository) {
         onSuccess = { fetched ->
           val updatedConnections =
             currentConnections.filterNot { it.id == connectionId } + newConnection
-          val updatedAccounts =
+          val merge =
             repository.mergeSyncedAccounts(
               currentAccounts,
+              currentInstitutions,
               connectionId,
               fetched,
-              institutionNameHint = newConnection.institutionName,
-              logoAssetNameHint = newConnection.logoAssetName,
-            ).accounts
-          repository.savePayload(updatedAccounts, updatedConnections)
+            )
+          val updatedInstitutions =
+            if (merge.institutions.any { it.id == institution.id }) merge.institutions
+            else merge.institutions + institution
+          val updatedAccounts = merge.accounts
+          repository.savePayload(updatedAccounts, updatedConnections, updatedInstitutions)
           SyncWorkflowOutcome.Updated(
             accounts = updatedAccounts,
             connections = updatedConnections,
-            statusMessage = "Connected ${newConnection.institutionName} (${fetched.size} accounts)",
+            institutions = updatedInstitutions,
+            statusMessage = "Connected ${institution.name} (${fetched.size} accounts)",
           )
         },
         onFailure = { err ->
           val updatedConnections =
             currentConnections.filterNot { it.id == connectionId } + newConnection
-          repository.savePayload(currentAccounts, updatedConnections)
+          val updatedInstitutions =
+            if (currentInstitutions.any { it.id == institution.id }) currentInstitutions
+            else currentInstitutions + institution
+          repository.savePayload(currentAccounts, updatedConnections, updatedInstitutions)
           SyncWorkflowOutcome.Error(
             message = err.message ?: "Linked institution, but initial balance fetch failed",
             connections = updatedConnections,
+            institutions = updatedInstitutions,
           )
         },
       )
@@ -129,6 +150,7 @@ class SyncCoordinator(private val repository: RavenRepository) {
     setupToken: String,
     currentAccounts: List<AccountItem>,
     currentConnections: List<LinkedConnection>,
+    currentInstitutions: List<InstitutionItem> = emptyList(),
   ): SyncWorkflowOutcome {
     val accessUrl =
       repository.simpleFinClient.claimSetupToken(setupToken).getOrElse { err ->
@@ -139,23 +161,20 @@ class SyncCoordinator(private val repository: RavenRepository) {
       .fetchAccounts(accessUrl, connectionId)
       .fold(
         onSuccess = { fetched ->
-          val instName = fetched.firstOrNull()?.institutionName ?: "SimpleFIN Bridge"
-          val instId = fetched.firstOrNull()?.institutionId ?: "custom"
           val connection =
             LinkedConnection(
               id = connectionId,
               provider = SyncProvider.SIMPLEFIN,
-              institutionId = instId,
-              institutionName = instName,
               credential = accessUrl,
             )
           val updatedConnections = currentConnections + connection
-          val updatedAccounts =
-            repository.mergeSyncedAccounts(currentAccounts, connectionId, fetched).accounts
-          repository.savePayload(updatedAccounts, updatedConnections)
+          val merge = repository.mergeSyncedAccounts(currentAccounts, currentInstitutions, connectionId, fetched)
+          val updatedAccounts = merge.accounts
+          repository.savePayload(updatedAccounts, updatedConnections, merge.institutions)
           SyncWorkflowOutcome.Updated(
             accounts = updatedAccounts,
             connections = updatedConnections,
+            institutions = merge.institutions,
             statusMessage = "Connected via SimpleFIN (${fetched.size} accounts)",
           )
         },
@@ -170,15 +189,17 @@ class SyncCoordinator(private val repository: RavenRepository) {
   suspend fun syncExperianReportAccounts(
     currentAccounts: List<AccountItem>,
     currentConnections: List<LinkedConnection>,
-    importedAccounts: List<AccountItem>,
+    importedAccounts: List<ProviderAccountRecord>,
+    currentInstitutions: List<InstitutionItem> = emptyList(),
   ): SyncWorkflowOutcome {
     val merge =
       repository.mergeSyncedAccounts(
         existingAccounts = currentAccounts,
+        existingInstitutions = currentInstitutions,
         connectionId = EXPERIAN_CONNECTION_ID,
-        fetchedAccounts = importedAccounts,
+        fetchedRecords = importedAccounts,
       )
-    repository.savePayload(merge.accounts, currentConnections)
+    repository.savePayload(merge.accounts, currentConnections, merge.institutions)
 
     val addedCount = merge.addedAccounts.size
     val updatedCount = (importedAccounts.size - addedCount).coerceAtLeast(0)
@@ -192,7 +213,7 @@ class SyncCoordinator(private val repository: RavenRepository) {
           "Updated $updatedCount Experian account${if (updatedCount == 1) "" else "s"}"
       }
 
-    val pushResult = pushCrossDeviceTargetsIfConfigured(merge.accounts, currentConnections)
+    val pushResult = pushCrossDeviceTargetsIfConfigured(merge.accounts, currentConnections, merge.institutions)
     return when {
       pushResult.needsDriveResolution != null -> pushResult.needsDriveResolution
       pushResult.error != null ->
@@ -200,11 +221,13 @@ class SyncCoordinator(private val repository: RavenRepository) {
           message = pushResult.error,
           accounts = merge.accounts,
           connections = currentConnections,
+          institutions = merge.institutions,
         )
       pushResult.syncedTargetCount > 0 ->
         SyncWorkflowOutcome.Updated(
           accounts = merge.accounts,
           connections = currentConnections,
+          institutions = merge.institutions,
           statusMessage = "$summary & synced cross-device backup",
           shouldSyncReminders = true,
         )
@@ -212,6 +235,7 @@ class SyncCoordinator(private val repository: RavenRepository) {
         SyncWorkflowOutcome.Updated(
           accounts = merge.accounts,
           connections = currentConnections,
+          institutions = merge.institutions,
           statusMessage = summary,
           shouldSyncReminders = true,
         )
@@ -226,6 +250,7 @@ class SyncCoordinator(private val repository: RavenRepository) {
   suspend fun syncFinancialThenDevices(
     initialAccounts: List<AccountItem>,
     initialConnections: List<LinkedConnection>,
+    initialInstitutions: List<InstitutionItem> = emptyList(),
   ): SyncWorkflowOutcome {
     val syncMeta = repository.syncMetadataFlow.first()
     val passphrase = repository.getSavedPassphrase()
@@ -237,24 +262,27 @@ class SyncCoordinator(private val repository: RavenRepository) {
       return SyncWorkflowOutcome.Updated(
         accounts = initialAccounts,
         connections = initialConnections,
+        institutions = initialInstitutions,
         statusMessage = "No sync sources configured",
       )
     }
 
     var currentAccounts = initialAccounts
     var currentConnections = initialConnections
+    var currentInstitutions = initialInstitutions
     var financialRefreshedCount = 0
     var financialError: String? = null
 
     if (initialConnections.isNotEmpty()) {
-      val outcome = repository.refreshLiveConnections(initialAccounts, initialConnections)
+      val outcome = repository.refreshLiveConnections(initialAccounts, initialInstitutions, initialConnections)
       currentAccounts = outcome.accounts
       currentConnections = outcome.connections
+      currentInstitutions = outcome.institutions
       financialRefreshedCount = outcome.refreshedCount
       financialError = outcome.errors.firstOrNull()
     }
 
-    val pushResult = pushCrossDeviceTargetsIfConfigured(currentAccounts, currentConnections)
+    val pushResult = pushCrossDeviceTargetsIfConfigured(currentAccounts, currentConnections, currentInstitutions)
     if (pushResult.needsDriveResolution != null) {
       return pushResult.needsDriveResolution
     }
@@ -265,6 +293,7 @@ class SyncCoordinator(private val repository: RavenRepository) {
         message = combinedError,
         accounts = currentAccounts,
         connections = currentConnections,
+        institutions = currentInstitutions,
       )
     }
 
@@ -280,6 +309,7 @@ class SyncCoordinator(private val repository: RavenRepository) {
     return SyncWorkflowOutcome.Updated(
       accounts = currentAccounts,
       connections = currentConnections,
+      institutions = currentInstitutions,
       statusMessage = message,
       shouldSyncReminders = initialConnections.isNotEmpty(),
     )
@@ -294,6 +324,7 @@ class SyncCoordinator(private val repository: RavenRepository) {
   private suspend fun pushCrossDeviceTargetsIfConfigured(
     accounts: List<AccountItem>,
     connections: List<LinkedConnection>,
+    institutions: List<InstitutionItem>,
   ): CrossDevicePushResult {
     val syncMeta = repository.syncMetadataFlow.first()
     val passphrase = repository.getSavedPassphrase()
@@ -306,11 +337,9 @@ class SyncCoordinator(private val repository: RavenRepository) {
 
     var deviceSyncedCount = 0
     var deviceSyncError: String? = null
-    val linkedApps = repository.linkedAppsFlow.first()
-
     if (syncMeta.localFolderUri != null) {
       repository
-        .pushToLocalFolder(accounts, connections, passphrase, linkedApps)
+        .pushToLocalFolder(accounts, connections, passphrase, institutions = institutions)
         .onSuccess { deviceSyncedCount++ }
         .onFailure { err -> deviceSyncError = err.message ?: "Local folder sync failed" }
     }
@@ -326,7 +355,7 @@ class SyncCoordinator(private val repository: RavenRepository) {
                   accounts,
                   connections,
                   passphrase,
-                  linkedApps,
+                  institutions = institutions,
                 )
                 .onSuccess { deviceSyncedCount++ }
                 .onFailure { err -> deviceSyncError = err.message ?: "Drive sync failed" }
@@ -341,6 +370,7 @@ class SyncCoordinator(private val repository: RavenRepository) {
                     passphrase = passphrase,
                     partialAccounts = accounts,
                     partialConnections = connections,
+                    partialInstitutions = institutions,
                   ),
               )
             }
@@ -355,6 +385,7 @@ class SyncCoordinator(private val repository: RavenRepository) {
     uri: Uri,
     currentAccounts: List<AccountItem>,
     currentConnections: List<LinkedConnection>,
+    currentInstitutions: List<InstitutionItem> = emptyList(),
   ): SyncWorkflowOutcome {
     val folderName = repository.setLocalSyncFolder(uri)
     val passphrase = repository.getSavedPassphrase()
@@ -362,10 +393,11 @@ class SyncCoordinator(private val repository: RavenRepository) {
       return SyncWorkflowOutcome.Updated(
         accounts = currentAccounts,
         connections = currentConnections,
+        institutions = currentInstitutions,
         statusMessage = "Linked folder: $folderName",
       )
     }
-    val isFreshDevice = currentAccounts.isEmpty() && currentConnections.isEmpty()
+    val isFreshDevice = currentAccounts.isEmpty() && currentConnections.isEmpty() && currentInstitutions.isEmpty()
     if (isFreshDevice) {
       val restored = repository.pullFromLocalFolder(passphrase)
       if (restored.isSuccess) {
@@ -373,6 +405,7 @@ class SyncCoordinator(private val repository: RavenRepository) {
         return SyncWorkflowOutcome.Updated(
           accounts = payload.accounts,
           connections = payload.connections,
+          institutions = payload.institutions,
           statusMessage = "Linked $folderName & restored ${payload.accounts.size} accounts",
           shouldSyncReminders = true,
         )
@@ -383,13 +416,14 @@ class SyncCoordinator(private val repository: RavenRepository) {
         currentAccounts,
         currentConnections,
         passphrase,
-        repository.linkedAppsFlow.first(),
+        institutions = currentInstitutions,
       )
     val status =
       if (pushResult.isSuccess) "Linked & synced to $folderName" else "Linked folder: $folderName"
     return SyncWorkflowOutcome.Updated(
       accounts = currentAccounts,
       connections = currentConnections,
+      institutions = currentInstitutions,
       statusMessage = status,
     )
   }
@@ -400,6 +434,7 @@ class SyncCoordinator(private val repository: RavenRepository) {
     passphrase: String,
     currentAccounts: List<AccountItem>,
     currentConnections: List<LinkedConnection>,
+    currentInstitutions: List<InstitutionItem> = emptyList(),
   ): SyncWorkflowOutcome {
     return when (action) {
       PendingDriveAction.CONNECT_ONLY -> {
@@ -407,6 +442,7 @@ class SyncCoordinator(private val repository: RavenRepository) {
         SyncWorkflowOutcome.Updated(
           accounts = currentAccounts,
           connections = currentConnections,
+          institutions = currentInstitutions,
           statusMessage = "Connected to Google Drive",
         )
       }
@@ -417,10 +453,11 @@ class SyncCoordinator(private val repository: RavenRepository) {
           return SyncWorkflowOutcome.Updated(
             accounts = currentAccounts,
             connections = currentConnections,
+            institutions = currentInstitutions,
             statusMessage = "Connected to Google Drive",
           )
         }
-        val isFreshDevice = currentAccounts.isEmpty() && currentConnections.isEmpty()
+        val isFreshDevice = currentAccounts.isEmpty() && currentConnections.isEmpty() && currentInstitutions.isEmpty()
         if (isFreshDevice) {
           val restored = repository.pullFromGoogleDrive(accessToken, pass)
           if (restored.isSuccess) {
@@ -428,6 +465,7 @@ class SyncCoordinator(private val repository: RavenRepository) {
             return SyncWorkflowOutcome.Updated(
               accounts = payload.accounts,
               connections = payload.connections,
+              institutions = payload.institutions,
               statusMessage = "Restored ${payload.accounts.size} accounts from Google Drive",
               shouldSyncReminders = true,
             )
@@ -439,13 +477,14 @@ class SyncCoordinator(private val repository: RavenRepository) {
             currentAccounts,
             currentConnections,
             pass,
-            repository.linkedAppsFlow.first(),
+            institutions = currentInstitutions,
           )
           .fold(
             onSuccess = {
               SyncWorkflowOutcome.Updated(
                 accounts = currentAccounts,
                 connections = currentConnections,
+                institutions = currentInstitutions,
                 statusMessage = "Connected & synced to Google Drive",
               )
             },
@@ -461,13 +500,14 @@ class SyncCoordinator(private val repository: RavenRepository) {
             currentAccounts,
             currentConnections,
             passphrase,
-            repository.linkedAppsFlow.first(),
+            institutions = currentInstitutions,
           )
           .fold(
             onSuccess = {
               SyncWorkflowOutcome.Updated(
                 accounts = currentAccounts,
                 connections = currentConnections,
+                institutions = currentInstitutions,
                 statusMessage = "Encrypted YAML synced to Drive AppData",
               )
             },
@@ -484,6 +524,7 @@ class SyncCoordinator(private val repository: RavenRepository) {
               SyncWorkflowOutcome.Updated(
                 accounts = payload.accounts,
                 connections = payload.connections,
+                institutions = payload.institutions,
                 statusMessage = "Restored ${payload.accounts.size} accounts from Drive AppData",
                 shouldSyncReminders = true,
               )

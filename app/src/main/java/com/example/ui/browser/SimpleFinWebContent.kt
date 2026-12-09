@@ -42,6 +42,15 @@ const val SIMPLEFIN_CREATE_URL = "https://bridge.simplefin.org/simplefin/create"
 
 private val SETUP_TOKEN = Regex("aHR0cHM6Ly[A-Za-z0-9+/=]{16,}")
 
+private fun readClipboardText(context: Context): String? {
+  val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return null
+  return clipboard.primaryClip
+    ?.takeIf { it.itemCount > 0 }
+    ?.getItemAt(0)
+    ?.coerceToText(context)
+    ?.toString()
+}
+
 /** Returns [text]'s SimpleFIN setup token if it contains one (base64 of an https claim URL). */
 fun extractSimpleFinSetupToken(text: String?): String? {
   val candidate = text?.let { SETUP_TOKEN.find(it)?.value } ?: return null

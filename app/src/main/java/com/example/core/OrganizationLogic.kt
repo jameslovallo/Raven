@@ -1,9 +1,10 @@
 package com.example.core
 
 import com.example.data.model.AccountItem
+import com.example.data.model.InstitutionDestination
+import com.example.data.model.InstitutionItem
 import com.example.data.model.LinkedConnection
 import com.example.data.model.SyncProvider
-import com.example.data.model.institutionIconUrl
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -17,120 +18,76 @@ data class SettingsOrganization(
   val logoBase64: String?,
   val logoUrl: String?,
   val logoAssetName: String? = null,
+  val destination: InstitutionDestination = InstitutionDestination.None,
   val accountIds: List<String>,
 )
 
 data class OrganizationRemovalResult(
   val remainingAccounts: List<AccountItem>,
   val remainingConnections: List<LinkedConnection>,
+  val remainingInstitutions: List<InstitutionItem>,
   val removedAccountIds: Set<String>,
 )
 
 data class OrganizationRenameResult(
   val updatedAccounts: List<AccountItem>,
   val updatedConnections: List<LinkedConnection>,
+  val updatedInstitutions: List<InstitutionItem>,
 )
 
 data class InstitutionConfigurationResult(
   val updatedAccounts: List<AccountItem>,
   val updatedConnections: List<LinkedConnection>,
+  val updatedInstitutions: List<InstitutionItem>,
 )
 
 object OrganizationLogic {
 
-  fun matchesOrganization(
-    account: AccountItem,
-    connectionId: String?,
-    institutionId: String,
-    institutionName: String,
-    connectionProvider: SyncProvider?,
-  ): Boolean {
-    return if (connectionId != null) {
-      if (connectionProvider == SyncProvider.PLAID) {
-        account.connectionId == connectionId
-      } else {
-        account.connectionId == connectionId &&
-          account.institutionId == institutionId &&
-          account.institutionName.equals(institutionName, ignoreCase = true)
-      }
-    } else {
-      account.connectionId == null &&
-        account.institutionId == institutionId &&
-        account.institutionName.equals(institutionName, ignoreCase = true)
-    }
-  }
-
   fun buildSettingsOrganizations(
     accounts: List<AccountItem>,
     connections: List<LinkedConnection>,
+    institutions: List<InstitutionItem>,
   ): List<SettingsOrganization> {
-    val connById = connections.associateBy { it.id }
+    val institutionById = institutions.associateBy { it.id }
+    val connectionById = connections.associateBy { it.id }
     val fromAccounts =
       accounts
-        .groupBy { account ->
-          val conn = account.connectionId?.let { connById[it] }
-          when {
-            account.connectionId != null && conn?.provider == SyncProvider.PLAID ->
-              "conn:${account.connectionId}"
-            account.connectionId != null ->
-              "org:${account.connectionId}:${account.institutionId}:${account.institutionName.lowercase()}"
-            else ->
-              "manual:${account.institutionId}:${account.institutionName.lowercase()}"
-          }
-        }
+        .groupBy { account -> account.institutionId }
         .entries
         .map { (key, orgAccounts) ->
           val first = orgAccounts.first()
-          val conn = first.connectionId?.let { connById[it] }
+          val institution = institutionById[key]
+          val conn = first.connectionId?.let { connectionById[it] }
           SettingsOrganization(
-            key = key,
+            key = "institution:$key",
             connectionId = first.connectionId,
-            institutionId = conn?.institutionId ?: first.institutionId,
-            institutionName =
-              conn?.institutionName?.takeIf { conn.provider == SyncProvider.PLAID }
-                ?: first.institutionName,
+            institutionId = key,
+            institutionName = institution?.name ?: key,
             provider = conn?.provider ?: first.provider,
-            logoBase64 = conn?.logoBase64 ?: orgAccounts.firstNotNullOfOrNull { it.logoBase64 },
-            logoUrl = conn?.logoUrl ?: orgAccounts.firstNotNullOfOrNull { it.logoUrl },
-            logoAssetName = conn?.logoAssetName ?: orgAccounts.firstNotNullOfOrNull { it.logoAssetName },
+            logoBase64 = institution?.logoBase64,
+            logoUrl = institution?.logoUrl,
+            logoAssetName = institution?.logoAssetName,
+            destination = institution?.destination ?: InstitutionDestination.None,
             accountIds = orgAccounts.map { it.id },
           )
         }
 
-    val representedConnIds = fromAccounts.mapNotNull { it.connectionId }.toSet()
-    val orphanConnections =
-      connections
-        .filterNot { it.id in representedConnIds }
-        .map { conn ->
-          SettingsOrganization(
-            key = "conn:${conn.id}",
-            connectionId = conn.id,
-            institutionId = conn.institutionId,
-            institutionName = conn.institutionName,
-            provider = conn.provider,
-            logoBase64 = conn.logoBase64,
-            logoUrl = conn.logoUrl,
-            logoAssetName = conn.logoAssetName,
-            accountIds = emptyList(),
-          )
-        }
-
-    return (fromAccounts + orphanConnections).sortedBy { it.institutionName.lowercase() }
+    return fromAccounts.sortedBy { it.institutionName.lowercase() }
   }
 
-  /**
-   * Groups category accounts by institution, keeping custom manual accounts separate from synced
-   * accounts even when they share a brand name so tapping the header opens the right destination.
-   */
-  fun groupCategoryAccountsByInstitution(accounts: List<AccountItem>): List<List<AccountItem>> {
+  /** Groups category accounts by the shared institution identity. */
+  fun groupCategoryAccountsByInstitution(
+    accounts: List<AccountItem>,
+    institutions: List<InstitutionItem>,
+  ): List<List<AccountItem>> {
+    val nameById = institutions.associate { it.id to it.name }
     return accounts
-      .groupBy { Triple(it.institutionId, it.institutionName, it.provider == SyncProvider.MANUAL) }
+      .groupBy { it.institutionId }
       .values
       .sortedWith(
         compareBy(
-          { it.first().institutionName.lowercase() },
+          { nameById[it.first().institutionId]?.lowercase().orEmpty() },
           { it.first().institutionId },
-          { it.first().provider != SyncProvider.MANUAL },
         )
       )
   }
@@ -138,6 +95,7 @@ object OrganizationLogic {
   fun renameOrganization(
     accounts: List<AccountItem>,
     connections: List<LinkedConnection>,
+    institutions: List<InstitutionItem>,
     connectionId: String?,
     institutionId: String,
     oldInstitutionName: String,
@@ -145,119 +103,78 @@ object OrganizationLogic {
     nowEpochMs: Long = System.currentTimeMillis(),
   ): OrganizationRenameResult {
     val trimmed = newInstitutionName.trim()
-    if (trimmed.isEmpty()) return OrganizationRenameResult(accounts, connections)
-    val conn = connectionId?.let { id -> connections.firstOrNull { it.id == id } }
-    val updatedAccounts =
-      accounts.map { account ->
-        if (matchesOrganization(account, connectionId, institutionId, oldInstitutionName, conn?.provider)) {
-          account.copy(institutionName = trimmed, updatedAtEpochMs = nowEpochMs)
-        } else {
-          account
-        }
+    if (trimmed.isEmpty()) return OrganizationRenameResult(accounts, connections, institutions)
+    val updatedInstitutions =
+      institutions.map { institution ->
+        if (institution.id == institutionId) institution.copy(name = trimmed) else institution
       }
-    val updatedConnections =
-      if (connectionId == null) {
-        connections
-      } else {
-        connections.map { existingConn ->
-          val shouldUpdate =
-            existingConn.id == connectionId &&
-              (existingConn.provider == SyncProvider.PLAID ||
-                existingConn.institutionName.equals(oldInstitutionName, ignoreCase = true))
-          if (shouldUpdate) existingConn.copy(institutionName = trimmed) else existingConn
-        }
-      }
-    return OrganizationRenameResult(updatedAccounts, updatedConnections)
+    return OrganizationRenameResult(accounts, connections, updatedInstitutions)
   }
 
   fun updateInstitutionConfiguration(
     accounts: List<AccountItem>,
     connections: List<LinkedConnection>,
+    institutions: List<InstitutionItem>,
     organization: SettingsOrganization,
     newInstitutionName: String,
     newLogoAssetName: String?,
     updateLogo: Boolean,
-    updateWebsite: Boolean,
-    websiteUrl: String?,
+    destination: InstitutionDestination,
   ): InstitutionConfigurationResult {
     val trimmedName = newInstitutionName.trim().ifBlank { organization.institutionName }
-    val cleanWebsite = websiteUrl?.trim()?.takeIf { it.isNotEmpty() }
-    val accountIds = organization.accountIds.toSet()
-    val isCustom = organization.provider == SyncProvider.MANUAL && updateWebsite
-    val updatedAccounts =
-      accounts.map { account ->
-        if (account.id !in accountIds) return@map account
-        val nextAssetName = if (updateLogo) newLogoAssetName else account.logoAssetName
-        val websiteChanged = isCustom && account.manualSourceUrl != cleanWebsite
-        account.copy(
-          institutionName = trimmedName,
-          logoAssetName = nextAssetName,
-          logoUrl =
-            if (isCustom && nextAssetName.isNullOrBlank() && (updateLogo || websiteChanged)) {
-              institutionIconUrl(cleanWebsite)
-            } else {
-              account.logoUrl
-            },
-          manualSourceUrl = if (isCustom) cleanWebsite else account.manualSourceUrl,
-          balanceLocator = if (websiteChanged) null else account.balanceLocator,
+    val updatedInstitutions =
+      institutions.map { institution ->
+        if (institution.id != organization.institutionId) return@map institution
+        institution.copy(
+          name = trimmedName,
+          logoBase64 = institution.logoBase64,
+          logoUrl = institution.logoUrl,
+          logoAssetName = if (updateLogo) newLogoAssetName else institution.logoAssetName,
+          destination = destination,
         )
       }
-    val updatedConnections =
-      if (organization.provider == SyncProvider.PLAID && organization.connectionId != null) {
-        connections.map { connection ->
-          if (connection.id != organization.connectionId) connection
-          else {
-            connection.copy(
-              institutionName = trimmedName,
-              logoAssetName = if (updateLogo) newLogoAssetName else connection.logoAssetName,
-            )
-          }
-        }
-      } else {
-        connections
-      }
-    return InstitutionConfigurationResult(updatedAccounts, updatedConnections)
+    return InstitutionConfigurationResult(accounts, connections, updatedInstitutions)
   }
 
   fun removeOrganization(
     accounts: List<AccountItem>,
     connections: List<LinkedConnection>,
+    institutions: List<InstitutionItem>,
     connectionId: String?,
     institutionId: String,
     institutionName: String,
   ): OrganizationRemovalResult {
-    val conn = connectionId?.let { id -> connections.firstOrNull { it.id == id } }
     val targetAccounts =
       accounts.filter { account ->
-        matchesOrganization(account, connectionId, institutionId, institutionName, conn?.provider)
+        account.institutionId == institutionId
       }
     val removedAccountIds = targetAccounts.mapTo(mutableSetOf()) { it.id }
-    val removedExternalIds = targetAccounts.mapNotNull { it.externalAccountId }.toSet()
+    val removedExternalIdsByConnection =
+      targetAccounts
+        .filter { it.connectionId != null && it.externalAccountId != null }
+        .groupBy { it.connectionId!! }
+        .mapValues { (_, groupedAccounts) -> groupedAccounts.mapNotNull { it.externalAccountId }.toSet() }
 
     val remainingAccounts = accounts.filterNot { it.id in removedAccountIds }
     val remainingConnections =
-      if (connectionId == null) {
-        connections
-      } else {
-        val stillHasAccountsForConn = remainingAccounts.any { it.connectionId == connectionId }
-        if (!stillHasAccountsForConn) {
-          connections.filterNot { it.id == connectionId }
+      connections.mapNotNull { existingConn ->
+        val removedIds = removedExternalIdsByConnection[existingConn.id].orEmpty()
+        val stillHasAccountsForConn = remainingAccounts.any { it.connectionId == existingConn.id }
+        if (existingConn.provider == SyncProvider.PLAID && !stillHasAccountsForConn) {
+          null
+        } else if (removedIds.isNotEmpty()) {
+          existingConn.copy(
+            permanentlyRemovedExternalAccountIds =
+              (existingConn.permanentlyRemovedExternalAccountIds + removedIds).distinct()
+          )
         } else {
-          connections.map { existingConn ->
-            if (existingConn.id == connectionId) {
-              existingConn.copy(
-                permanentlyRemovedExternalAccountIds =
-                  (existingConn.permanentlyRemovedExternalAccountIds + removedExternalIds).distinct()
-              )
-            } else {
-              existingConn
-            }
-          }
+          existingConn
         }
       }
     return OrganizationRemovalResult(
       remainingAccounts = remainingAccounts,
       remainingConnections = remainingConnections,
+      remainingInstitutions = institutions.filterNot { it.id == institutionId },
       removedAccountIds = removedAccountIds,
     )
   }

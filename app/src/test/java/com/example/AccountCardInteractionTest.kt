@@ -13,6 +13,8 @@ import androidx.compose.ui.test.performScrollTo
 import com.example.core.OrganizationLogic
 import com.example.data.model.AccountCategory
 import com.example.data.model.AccountItem
+import com.example.data.model.InstitutionDestination
+import com.example.data.model.InstitutionItem
 import com.example.data.model.LinkedConnection
 import com.example.data.model.ReminderFrequency
 import com.example.data.model.SyncMetadata
@@ -36,28 +38,32 @@ class AccountCardInteractionTest {
   @get:Rule val composeTestRule = createComposeRule()
 
   @Test
-  fun `custom and synced account cards route header tap to primary action and balance row tap to edit sheet`() {
+  fun `institution destinations route logo taps and balance rows edit accounts`() {
     val customAccount =
       AccountItem(
         id = "manual_aid",
         institutionId = "aidvantage",
-        institutionName = "Aidvantage",
         accountLabel = "",
         category = AccountCategory.LOANS_MORTGAGE,
         balanceCents = 1234500L,
         provider = SyncProvider.MANUAL,
-        manualSourceUrl = "https://myaccount.aidvantage.studentaid.gov/AccountSummary?LandingFrom=CALM",
       )
     val syncedAccount =
       AccountItem(
         id = "plaid_chase",
         institutionId = "chase",
-        institutionName = "Chase",
         accountLabel = "Total Checking",
         category = AccountCategory.CHECKING,
         balanceCents = 543210L,
         provider = SyncProvider.PLAID,
       )
+    val aidvantage =
+      InstitutionItem(
+        id = "aidvantage",
+        name = "Aidvantage",
+        destination = InstitutionDestination.Website("https://myaccount.aidvantage.studentaid.gov/AccountSummary?LandingFrom=CALM"),
+      )
+    val chase = InstitutionItem(id = "chase", name = "Chase")
 
     var openedManualBrowserId: String? = null
     var openedAppInstitution: String? = null
@@ -69,29 +75,30 @@ class AccountCardInteractionTest {
         Column {
           InstitutionAccountsCard(
             accounts = listOf(customAccount),
-            linkedApps = emptyMap(),
+            institution = aidvantage,
             onAccountClick = { editingAccount = it },
             onHandleInstitutionClick = { _, name, _, _ -> openedAppInstitution = name },
             onOpenManualBrowser = { openedManualBrowserId = it },
             onOpenAppPicker = { _, _, _ -> },
-            onEditInstitution = { editingInstitutionName = it.institutionName },
+            onEditInstitution = { editingInstitutionName = it.name },
           )
           InstitutionAccountsCard(
             accounts = listOf(syncedAccount),
-            linkedApps = emptyMap(),
+            institution = chase,
             onAccountClick = { editingAccount = it },
             onHandleInstitutionClick = { _, name, _, _ -> openedAppInstitution = name },
             onOpenManualBrowser = { openedManualBrowserId = it },
             onOpenAppPicker = { _, _, _ -> },
-            onEditInstitution = { editingInstitutionName = it.institutionName },
+            onEditInstitution = { editingInstitutionName = it.name },
           )
         }
 
         editingAccount?.let { selected ->
           EditAccountSheet(
             account = selected,
+            institution = if (selected.institutionId == "aidvantage") aidvantage else chase,
             onDismiss = { editingAccount = null },
-            onUpdate = { _, _, _, _, _ -> editingAccount = null },
+            onUpdate = { _, _, _, _ -> editingAccount = null },
             onSetAccountHidden = { _, _ -> editingAccount = null },
           )
         }
@@ -100,7 +107,7 @@ class AccountCardInteractionTest {
 
     composeTestRule.waitForIdle()
 
-    // Same visual elements for both custom and synced accounts
+    // Both provider-backed and legacy account rows resolve display data through an institution.
     composeTestRule.onNodeWithText("Aidvantage").assertIsDisplayed()
     composeTestRule.onNodeWithText("Loans").assertIsDisplayed()
     composeTestRule.onNodeWithText("-$12,345.00").assertIsDisplayed()
@@ -109,17 +116,17 @@ class AccountCardInteractionTest {
     composeTestRule.onNodeWithText("$5,432.10").assertIsDisplayed()
 
     // Only the logo launches the custom browser or linked app.
-    composeTestRule.onNodeWithTag("institution_logo_button_${customAccount.id}").performClick()
+    composeTestRule.onNodeWithTag("institution_logo_button_${aidvantage.id}").performClick()
     composeTestRule.waitForIdle()
     assertEquals(customAccount.id, openedManualBrowserId)
-    composeTestRule.onNodeWithTag("institution_name_button_${customAccount.id}").performClick()
+    composeTestRule.onNodeWithTag("institution_name_button_${aidvantage.id}").performClick()
     composeTestRule.waitForIdle()
     assertEquals("Aidvantage", editingInstitutionName)
 
-    composeTestRule.onNodeWithTag("institution_logo_button_${syncedAccount.id}").performClick()
+    composeTestRule.onNodeWithTag("institution_logo_button_${chase.id}").performClick()
     composeTestRule.waitForIdle()
     assertEquals("Chase", openedAppInstitution)
-    composeTestRule.onNodeWithTag("institution_name_button_${syncedAccount.id}").performClick()
+    composeTestRule.onNodeWithTag("institution_name_button_${chase.id}").performClick()
     composeTestRule.waitForIdle()
     assertEquals("Chase", editingInstitutionName)
     assertNull(editingAccount)
@@ -153,11 +160,9 @@ class AccountCardInteractionTest {
       AccountItem(
         id = "manual_aid",
         institutionId = "aidvantage",
-        institutionName = "Aidvantage",
         category = AccountCategory.LOANS_MORTGAGE,
         balanceCents = 150000L,
         provider = SyncProvider.MANUAL,
-        manualSourceUrl = "https://myaccount.aidvantage.studentaid.gov/AccountSummary?LandingFrom=CALM",
         reminderAnchorDate = LocalDate.of(2026, 12, 10).toString(),
         reminderFrequency = ReminderFrequency.WEEKLY,
       )
@@ -165,7 +170,6 @@ class AccountCardInteractionTest {
       AccountItem(
         id = "plaid_chase",
         institutionId = "chase",
-        institutionName = "Chase",
         accountLabel = "Checking",
         category = AccountCategory.CHECKING,
         balanceCents = 100000L,
@@ -183,13 +187,17 @@ class AccountCardInteractionTest {
         id = "conn_chase",
         provider = SyncProvider.PLAID,
         institutionId = "chase",
-        institutionName = "Chase",
         credential = "tok",
       )
 
     val accounts = listOf(customAccount, hiddenAccount, syncedAccount)
     val connections = listOf(chaseConn)
-    val orgs = OrganizationLogic.buildSettingsOrganizations(accounts, connections)
+    val institutions =
+      listOf(
+        InstitutionItem(id = "aidvantage", name = "Aidvantage"),
+        InstitutionItem(id = "chase", name = "Chase"),
+      )
+    val orgs = OrganizationLogic.buildSettingsOrganizations(accounts, connections, institutions)
     val customOrg = orgs.first { it.provider == SyncProvider.MANUAL }
     val syncedOrg = orgs.first { it.provider == SyncProvider.PLAID }
 
@@ -202,6 +210,7 @@ class AccountCardInteractionTest {
         SettingsScreen(
           accounts = accounts,
           connections = connections,
+          institutions = institutions,
           syncMetadata = SyncMetadata(),
           savedPassphraseHint = "",
           isSyncing = false,
