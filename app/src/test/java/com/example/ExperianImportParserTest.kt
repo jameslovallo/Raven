@@ -204,6 +204,14 @@ class ExperianImportParserTest {
       ExperianImportParser.extractVerificationCode("Experian: Your security code is 482910. Do not share it."),
     )
     assertEquals(
+      "482910",
+      ExperianImportParser.extractVerificationCode("Your Experian confirmation code is 482910."),
+    )
+    assertEquals(
+      "482910",
+      ExperianImportParser.extractVerificationCode("Experian confirmation code: 482-910"),
+    )
+    assertEquals(
       "004192",
       ExperianImportParser.extractVerificationCode("004192 is your Experian one-time verification code."),
     )
@@ -213,6 +221,8 @@ class ExperianImportParserTest {
     val inspectScript = ExperianImportScripts.INSPECT_AUTH_STATE
     assertTrue(inspectScript.contains("needsPhoneField"))
     assertTrue(inspectScript.contains("needsOtp"))
+    assertTrue(inspectScript.contains("confirmation"))
+    assertTrue(inspectScript.contains("IFRAME"))
     assertTrue(inspectScript.contains("shadowRoot"))
 
     val fillPhoneScript = ExperianImportScripts.fillLoginIdentifier("5552345678")
@@ -221,6 +231,8 @@ class ExperianImportParserTest {
 
     val fillOtpScript = ExperianImportScripts.fillVerificationCode("482910")
     assertTrue(fillOtpScript.contains("\"482910\""))
+    assertTrue(fillOtpScript.contains("confirmation"))
+    assertTrue(fillOtpScript.contains("InputEvent"))
     assertTrue(fillOtpScript.contains("maxlength"))
   }
 

@@ -98,7 +98,11 @@ private class ExperianWebViewRef {
   var autoRedirectCount: Int = 0
   var phoneHintRequested: Boolean = false
   var smsConsentActive: Boolean = false
+  var smsConsentDialogOpen: Boolean = false
   var smsConsentAttempts: Int = 0
+  var lastSmsConsentAttemptMs: Long = 0L
+  var pendingVerificationCode: String? = null
+  var pendingVerificationAttempts: Int = 0
   var authPollRunnable: Runnable? = null
 }
 
@@ -178,14 +182,41 @@ fun ExperianImportScreen(
   }
 
   fun startSmsUserConsentIfNeeded() {
-    if (webViewRef.smsConsentActive || webViewRef.smsConsentAttempts >= 2) return
+    if (webViewRef.smsConsentActive || webViewRef.smsConsentDialogOpen || webViewRef.smsConsentAttempts >= 8) {
+      return
+    }
+    val nowMs = System.currentTimeMillis()
+    if (nowMs - webViewRef.lastSmsConsentAttemptMs < 2000L) return
+    val host = context.findActivity() ?: context
     webViewRef.smsConsentActive = true
     webViewRef.smsConsentAttempts++
+    webViewRef.lastSmsConsentAttemptMs = nowMs
     runCatching {
-      SmsRetriever.getClient(context)
+      SmsRetriever.getClient(host)
         .startSmsUserConsent(null)
         .addOnFailureListener { webViewRef.smsConsentActive = false }
     }.onFailure { webViewRef.smsConsentActive = false }
+  }
+
+  fun tryFillPendingVerificationCode(view: WebView, onAttemptComplete: (() -> Unit)? = null) {
+    val code = webViewRef.pendingVerificationCode ?: return
+    if (webViewRef.pendingVerificationAttempts >= 15) {
+      webViewRef.pendingVerificationCode = null
+      return
+    }
+    webViewRef.pendingVerificationAttempts++
+    runCatching {
+      view.evaluateJavascript(ExperianImportScripts.fillVerificationCode(code)) { encoded ->
+        if (webViewRef.instance !== view) return@evaluateJavascript
+        if (encoded?.trim().equals("true", ignoreCase = true)) {
+          webViewRef.pendingVerificationCode = null
+          webViewRef.pendingVerificationAttempts = 0
+        }
+        onAttemptComplete?.invoke()
+      }
+    }.onFailure {
+      onAttemptComplete?.invoke()
+    }
   }
 
   fun inspectAuthAndNavigate(view: WebView, attempt: Int = 0) {
@@ -221,7 +252,7 @@ fun ExperianImportScreen(
             else -> null
           }
         if (payload == null) {
-          if (attempt < 5) scheduleNextPoll(900L)
+          if (attempt < 15) scheduleNextPoll(900L)
           return@evaluateJavascript
         }
         val inspectedUrl = payload.optString("url").ifBlank { view.url.orEmpty() }
@@ -255,11 +286,19 @@ fun ExperianImportScreen(
           )
         isAuthenticated = authenticated
 
+        if (authenticated) {
+          webViewRef.pendingVerificationCode = null
+          webViewRef.pendingVerificationAttempts = 0
+        }
+
         if (needsPhoneField) {
           requestPhoneHintIfNeeded()
         }
-        if (needsOtp) {
+        if (needsOtp || isAuthUi || onAuthUrl || needsPhoneField) {
           startSmsUserConsentIfNeeded()
+        }
+        if (!authenticated && webViewRef.pendingVerificationCode != null) {
+          tryFillPendingVerificationCode(view)
         }
 
         if (
@@ -280,8 +319,19 @@ fun ExperianImportScreen(
           view.loadUrl(EXPERIAN_REPORT_URL)
         } else if (ExperianImportParser.isExperianReportUrl(inspectedUrl) && authenticated) {
           clearAuthPoll()
-        } else if (isAuthUi || onAuthUrl || attempt < 15) {
-          val delayMs = if (!ready && attempt < 4) 700L else 1500L
+        } else if (
+          isAuthUi ||
+            onAuthUrl ||
+            needsOtp ||
+            webViewRef.pendingVerificationCode != null ||
+            attempt < 120
+        ) {
+          val delayMs =
+            when {
+              webViewRef.pendingVerificationCode != null -> 600L
+              !ready && attempt < 4 -> 700L
+              else -> 1400L
+            }
           scheduleNextPoll(delayMs)
         }
       }
@@ -291,15 +341,23 @@ fun ExperianImportScreen(
   val smsConsentLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
       webViewRef.smsConsentActive = false
+      webViewRef.smsConsentDialogOpen = false
+      val view = webViewRef.instance
       if (result.resultCode == Activity.RESULT_OK) {
         val message = result.data?.getStringExtra(SmsRetriever.EXTRA_SMS_MESSAGE)
         val code = ExperianImportParser.extractVerificationCode(message)
-        val view = webViewRef.instance
-        if (!code.isNullOrBlank() && view != null) {
-          view.evaluateJavascript(ExperianImportScripts.fillVerificationCode(code)) {
-            mainHandler.postDelayed({ inspectAuthAndNavigate(view) }, 600L)
+        if (!code.isNullOrBlank()) {
+          webViewRef.pendingVerificationCode = code
+          webViewRef.pendingVerificationAttempts = 0
+          if (view != null) {
+            runCatching { view.onResume() }
+            tryFillPendingVerificationCode(view) {
+              mainHandler.postDelayed({ inspectAuthAndNavigate(view) }, 350L)
+            }
           }
         }
+      } else if (view != null) {
+        mainHandler.postDelayed({ inspectAuthAndNavigate(view) }, 350L)
       }
     }
 
@@ -322,7 +380,9 @@ fun ExperianImportScreen(
                   Intent::class.java,
                 )
               if (consentIntent != null) {
+                webViewRef.smsConsentDialogOpen = true
                 runCatching { smsConsentLauncher.launch(consentIntent) }
+                  .onFailure { webViewRef.smsConsentDialogOpen = false }
               }
             }
             CommonStatusCodes.TIMEOUT -> {
@@ -364,6 +424,9 @@ fun ExperianImportScreen(
             runCatching {
               webView.onResume()
               webView.invalidate()
+              if (webViewRef.pendingVerificationCode != null) {
+                tryFillPendingVerificationCode(webView)
+              }
               inspectAuthAndNavigate(webView)
             }
           else -> Unit
@@ -511,6 +574,7 @@ fun ExperianImportScreen(
                   webViewRef.sawAuthFlow = true
                   webViewRef.sawAuthCompletion = false
                   isAuthenticated = false
+                  startSmsUserConsentIfNeeded()
                 }
               },
               onPageFinished = { view, url ->

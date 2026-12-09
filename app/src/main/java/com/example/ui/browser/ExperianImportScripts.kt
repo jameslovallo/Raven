@@ -17,16 +17,51 @@ internal object ExperianImportScripts {
         if (!root || (depth || 0) > 40) return;
         visitor(root);
         if (root.shadowRoot) walkDeep(root.shadowRoot, visitor, (depth || 0) + 1);
+        if (root.tagName && root.tagName.toUpperCase() === 'IFRAME') {
+          try {
+            if (root.contentDocument) walkDeep(root.contentDocument, visitor, (depth || 0) + 1);
+          } catch (e) {}
+        }
         var kids = root.children || root.childNodes;
         if (!kids) return;
         for (var i = 0; i < kids.length; i++) {
           if (kids[i] && kids[i].nodeType === 1) walkDeep(kids[i], visitor, (depth || 0) + 1);
         }
       }
+      function labelMetaFor(el){
+        var parts = [
+          el.getAttribute('autocomplete'),
+          el.getAttribute('inputmode'),
+          el.getAttribute('pattern'),
+          el.name,
+          el.id,
+          el.placeholder,
+          el.getAttribute('aria-label'),
+          el.getAttribute('data-testid'),
+          el.getAttribute('data-ecs-tt')
+        ];
+        if (el.labels) {
+          for (var l = 0; l < el.labels.length; l++) parts.push(el.labels[l].innerText || el.labels[l].textContent);
+        }
+        var wrappedLabel = el.closest ? el.closest('label') : null;
+        if (wrappedLabel) parts.push(wrappedLabel.innerText || wrappedLabel.textContent);
+        var host = el.getRootNode && el.getRootNode().host;
+        if (host && host.getAttribute) {
+          parts.push(host.getAttribute('label'), host.getAttribute('name'), host.getAttribute('aria-label'), host.getAttribute('placeholder'), host.id);
+        }
+        return clean(parts.join(' ')).toLowerCase();
+      }
       var inputs = [];
+      var textChunks = [];
       var hasReportSection = false;
       walkDeep(document, function(el){
-        if (!el || el.nodeType !== 1) return;
+        if (!el) return;
+        if (el.nodeType === 9 && el.body) {
+          var bodyTxt = clean(el.body.innerText || el.body.textContent || '');
+          if (bodyTxt) textChunks.push(bodyTxt);
+          return;
+        }
+        if (el.nodeType !== 1) return;
         if (el.matches && el.matches('#accountsCredit, #accountsAutoLoans, #accountsRealEstateLoans, #accountsStudentLoans, app-accounts, atlas-credit-list-row, [data-ecs-tt^="ecs-tt-report-ex-account-"]')) {
           hasReportSection = true;
         }
@@ -34,7 +69,7 @@ internal object ExperianImportScripts {
           inputs.push(el);
         }
       }, 0);
-      var text = clean(document.body && (document.body.innerText || document.body.textContent) || '');
+      var text = clean(textChunks.join(' '));
       var ready = text.length >= 20 || inputs.length > 0;
       var hasPassword = inputs.some(function(el){ return (el.type || '').toLowerCase() === 'password'; });
       var singleCharCount = 0;
@@ -43,18 +78,19 @@ internal object ExperianImportScripts {
       inputs.forEach(function(el){
         var type = (el.type || 'text').toLowerCase();
         if (type === 'hidden' || type === 'submit' || type === 'button' || type === 'checkbox' || type === 'radio') return;
-        var maxLen = parseInt(el.getAttribute('maxlength') || '0', 10);
-        if (maxLen === 1) singleCharCount++;
-        var meta = [el.getAttribute('autocomplete'), el.name, el.id, el.placeholder, el.getAttribute('aria-label')].join(' ').toLowerCase();
-        if (/(one-time-code|otp|verification|passcode|\bcode\b|\bpin\b)/i.test(meta)) {
+        var maxLenAttr = parseInt(el.getAttribute('maxlength') || '0', 10);
+        var sizeAttr = parseInt(el.getAttribute('size') || '0', 10);
+        if (maxLenAttr === 1 || el.maxLength === 1 || sizeAttr === 1) singleCharCount++;
+        var meta = labelMetaFor(el);
+        if (!/(postal|zip|country|promo|coupon|referral)/i.test(meta) && /(one-time-code|otp|verification|confirmation|confirm|passcode|code|pin|challenge|token|digit)/i.test(meta)) {
           hasOtpInput = true;
         } else if (type !== 'password' && !(el.value || '').trim() && /(phone|username|email|tel|mobile|user|account)/i.test(meta)) {
           hasEmptyPhoneInput = true;
         }
       });
       if (singleCharCount >= 4) hasOtpInput = true;
-      var hasOtpText = /\b(verification\s+code|6[- ]digit\s+code|enter\s+the\s+code|two-factor|one-time\s+passcode|security\s+code|sent\s+(?:a\s+)?code|verify\s+your\s+identity)\b/i.test(text);
-      var hasLoginTitle = /\b(sign\s+in\s+to\s+your\s+account|sign\s+in|log\s+in|enter\s+(?:phone|username|email)|forgot\s+username|forgot\s+password|sign\s+in\s+with\s+passkey|verification\s+code|two-factor|one-time\s+passcode)\b/i.test(text);
+      var hasOtpText = /\b(confirmation\s+code|verification\s+code|security\s+code|sms\s+code|\d+[- ]digit\s+code|enter\s+(?:the\s+|your\s+)?(?:\d+[- ]digit\s+)?(?:confirmation|verification|security|one[- ]time)?\s*code|two-factor|one-time\s+passcode|sent\s+(?:you\s+)?(?:a\s+)?code|verify\s+your\s+identity|confirm\s+your\s+identity)\b/i.test(text);
+      var hasLoginTitle = /\b(sign\s+in\s+to\s+your\s+account|sign\s+in|log\s+in|enter\s+(?:phone|username|email)|forgot\s+username|forgot\s+password|sign\s+in\s+with\s+passkey|confirmation\s+code|verification\s+code|two-factor|one-time\s+passcode)\b/i.test(text);
       var hasAuthOut = /\b(sign\s+out|log\s+out|balance\s+updated|closed\s+accounts)\b/i.test(text) || hasReportSection;
       var needsOtp = !hasAuthOut && (hasOtpInput || hasOtpText);
       var needsPhoneField = !hasAuthOut && !hasPassword && !needsOtp && hasEmptyPhoneInput;
@@ -83,6 +119,11 @@ internal object ExperianImportScripts {
         if (!root || (depth || 0) > 40) return;
         visitor(root);
         if (root.shadowRoot) walkDeep(root.shadowRoot, visitor, (depth || 0) + 1);
+        if (root.tagName && root.tagName.toUpperCase() === 'IFRAME') {
+          try {
+            if (root.contentDocument) walkDeep(root.contentDocument, visitor, (depth || 0) + 1);
+          } catch (e) {}
+        }
         var kids = root.children || root.childNodes;
         if (!kids) return;
         for (var i = 0; i < kids.length; i++) {
@@ -90,12 +131,16 @@ internal object ExperianImportScripts {
         }
       }
       function setNativeValue(input, nextVal){
+        try { input.focus(); } catch (e) {}
         var proto = window.HTMLInputElement && window.HTMLInputElement.prototype;
         var desc = proto && Object.getOwnPropertyDescriptor(proto, 'value');
         if (desc && desc.set) desc.set.call(input, nextVal);
         else input.value = nextVal;
-        input.focus();
-        input.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+        try {
+          input.dispatchEvent(new InputEvent('input', { data: nextVal, inputType: 'insertText', bubbles: true, composed: true }));
+        } catch (e) {
+          input.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+        }
         input.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
       }
       var inputs = [];
@@ -110,7 +155,7 @@ internal object ExperianImportScripts {
         var type = (el.type || 'text').toLowerCase();
         if (type === 'password' || type === 'hidden' || type === 'submit' || type === 'button' || type === 'checkbox' || type === 'radio' || type === 'search') continue;
         var meta = [el.getAttribute('autocomplete'), el.name, el.id, el.placeholder, el.getAttribute('aria-label')].join(' ').toLowerCase();
-        if (/(one-time-code|otp|verification|passcode)/i.test(meta)) continue;
+        if (/(one-time-code|otp|verification|confirmation|passcode)/i.test(meta)) continue;
         if (/(phone|username|email|tel|mobile)/i.test(meta) || type === 'tel' || type === 'email') {
           target = el;
           break;
@@ -131,6 +176,7 @@ internal object ExperianImportScripts {
     (function(raw){
       var digits = (raw || '').replace(/\D/g, '');
       if (!digits) return false;
+      function clean(s){ return (s || '').replace(/\s+/g, ' ').trim(); }
       function visible(node){
         if (!node || node.nodeType !== 1) return false;
         if (node.getClientRects && node.getClientRects().length === 0) return false;
@@ -141,34 +187,77 @@ internal object ExperianImportScripts {
         if (!root || (depth || 0) > 40) return;
         visitor(root);
         if (root.shadowRoot) walkDeep(root.shadowRoot, visitor, (depth || 0) + 1);
+        if (root.tagName && root.tagName.toUpperCase() === 'IFRAME') {
+          try {
+            if (root.contentDocument) walkDeep(root.contentDocument, visitor, (depth || 0) + 1);
+          } catch (e) {}
+        }
         var kids = root.children || root.childNodes;
         if (!kids) return;
         for (var i = 0; i < kids.length; i++) {
           if (kids[i] && kids[i].nodeType === 1) walkDeep(kids[i], visitor, (depth || 0) + 1);
         }
       }
+      function labelMetaFor(el){
+        var parts = [
+          el.getAttribute('autocomplete'),
+          el.getAttribute('inputmode'),
+          el.getAttribute('pattern'),
+          el.name,
+          el.id,
+          el.placeholder,
+          el.getAttribute('aria-label'),
+          el.getAttribute('data-testid'),
+          el.getAttribute('data-ecs-tt')
+        ];
+        if (el.labels) {
+          for (var l = 0; l < el.labels.length; l++) parts.push(el.labels[l].innerText || el.labels[l].textContent);
+        }
+        var wrappedLabel = el.closest ? el.closest('label') : null;
+        if (wrappedLabel) parts.push(wrappedLabel.innerText || wrappedLabel.textContent);
+        var host = el.getRootNode && el.getRootNode().host;
+        if (host && host.getAttribute) {
+          parts.push(host.getAttribute('label'), host.getAttribute('name'), host.getAttribute('aria-label'), host.getAttribute('placeholder'), host.id);
+        }
+        return clean(parts.join(' ')).toLowerCase();
+      }
       function setNativeValue(input, nextVal){
+        try { input.focus(); } catch (e) {}
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: nextVal.slice(-1) || '', bubbles: true, composed: true }));
         var proto = window.HTMLInputElement && window.HTMLInputElement.prototype;
         var desc = proto && Object.getOwnPropertyDescriptor(proto, 'value');
         if (desc && desc.set) desc.set.call(input, nextVal);
         else input.value = nextVal;
-        input.focus();
-        input.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+        try {
+          input.dispatchEvent(new InputEvent('input', { data: nextVal, inputType: 'insertText', bubbles: true, composed: true }));
+        } catch (e) {
+          input.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+        }
         input.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
-        input.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, composed: true }));
+        input.dispatchEvent(new KeyboardEvent('keyup', { key: nextVal.slice(-1) || '', bubbles: true, composed: true }));
       }
       var inputs = [];
       walkDeep(document, function(el){
         if (el && el.nodeType === 1 && el.tagName && el.tagName.toUpperCase() === 'INPUT' && visible(el) && !el.disabled && !el.readOnly) {
           var type = (el.type || 'text').toLowerCase();
-          if (type !== 'hidden' && type !== 'submit' && type !== 'button' && type !== 'checkbox' && type !== 'radio' && type !== 'password') {
+          if (type !== 'hidden' && type !== 'submit' && type !== 'button' && type !== 'checkbox' && type !== 'radio' && type !== 'password' && type !== 'search') {
             inputs.push(el);
           }
         }
       }, 0);
       var singleBoxes = inputs.filter(function(el){
-        return parseInt(el.getAttribute('maxlength') || '0', 10) === 1;
+        var maxLenAttr = parseInt(el.getAttribute('maxlength') || '0', 10);
+        var sizeAttr = parseInt(el.getAttribute('size') || '0', 10);
+        return maxLenAttr === 1 || el.maxLength === 1 || sizeAttr === 1;
       });
+      if (singleBoxes.length < digits.length && inputs.length === digits.length) {
+        var allDigitLike = inputs.every(function(el){
+          var meta = labelMetaFor(el);
+          var t = (el.type || 'text').toLowerCase();
+          return /(digit|otp|code|pin|confirmation|verification|numeric)/.test(meta) || t === 'tel' || t === 'number';
+        });
+        if (allDigitLike) singleBoxes = inputs;
+      }
       if (singleBoxes.length >= digits.length) {
         for (var i = 0; i < digits.length; i++) {
           setNativeValue(singleBoxes[i], digits.charAt(i));
@@ -178,13 +267,18 @@ internal object ExperianImportScripts {
       var target = null;
       for (var j = 0; j < inputs.length; j++) {
         var el = inputs[j];
-        var meta = [el.getAttribute('autocomplete'), el.getAttribute('inputmode'), el.name, el.id, el.placeholder, el.getAttribute('aria-label')].join(' ').toLowerCase();
-        if (/(one-time-code|otp|verification|passcode|\bcode\b|\bpin\b|numeric)/i.test(meta) || el.type === 'tel' || el.type === 'number') {
+        var meta = labelMetaFor(el);
+        if (!/(postal|zip|country|promo|coupon|referral)/i.test(meta) &&
+            (/(one-time-code|otp|verification|confirmation|confirm|passcode|code|pin|challenge|token|digit|numeric)/i.test(meta) || el.type === 'tel' || el.type === 'number')) {
           target = el;
           break;
         }
       }
-      if (!target && inputs.length === 1) target = inputs[0];
+      if (!target) {
+        var emptyInputs = inputs.filter(function(el){ return !(el.value || '').trim(); });
+        if (emptyInputs.length === 1) target = emptyInputs[0];
+        else if (inputs.length === 1) target = inputs[0];
+      }
       if (!target) return false;
       setNativeValue(target, digits);
       return true;

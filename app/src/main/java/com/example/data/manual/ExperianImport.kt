@@ -194,15 +194,18 @@ object ExperianImportParser {
   fun extractVerificationCode(smsMessage: String?): String? {
     val text = smsMessage?.trim().orEmpty()
     if (text.isEmpty()) return null
-    OTP_CONTEXT_PATTERN.find(text)?.groupValues?.getOrNull(1)?.let { return it }
+    OTP_CONTEXT_PATTERN.find(text)?.groupValues?.getOrNull(1)?.let { matched ->
+      val digits = matched.filter { it.isDigit() }
+      if (digits.length in 4..8) return digits
+    }
     return SIX_DIGIT_PATTERN.find(text)?.groupValues?.getOrNull(1)
   }
 
   private val AUTH_URL_PATTERN =
-    Regex("(?:^|[/=?&_\\-])(login|signin|sign-in|signon|auth|oauth|sso|idp|mfa|otp|2fa|verify|verification|passkey|challenge|forgot|reset|register|enroll|logout|signout)(?:[/=?&_\\-]|$)")
+    Regex("(?:^|[/=?&_\\-])(login|signin|sign-in|signon|auth|oauth|sso|idp|mfa|otp|2fa|verify|verification|confirm|confirmation|passkey|challenge|forgot|reset|register|enroll|logout|signout)(?:[/=?&_\\-]|$)")
   private val OTP_CONTEXT_PATTERN =
-    Regex("(?i)(?:security|verification|passcode|one[- ]time|otp|experian|code|pin)[^\\d]{0,40}(\\d{6})\\b")
-  private val SIX_DIGIT_PATTERN = Regex("\\b(\\d{6})\\b")
+    Regex("(?i)(?:confirmation|confirm|security|verification|passcode|one[- ]time|otp|experian|code|pin)[^\\d]{0,40}(\\d{3}[\\s-]\\d{3}(?!\\s*-\\s*\\d)|\\d{4,8})\\b")
+  private val SIX_DIGIT_PATTERN = Regex("(?<!-)\\b(\\d{6})\\b(?!-)")
 
   fun parseJavascriptResult(encodedResult: String?): ExperianScanResult {
     if (encodedResult.isNullOrBlank() || encodedResult == "null") {
