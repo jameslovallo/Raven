@@ -65,8 +65,6 @@ class AccountCardInteractionTest {
       )
     val chase = InstitutionItem(id = "chase", name = "Chase")
 
-    var openedWebsiteUrl: String? = null
-    var openedAppInstitution: String? = null
     var editingInstitutionName: String? = null
     var editingAccount by mutableStateOf<AccountItem?>(null)
 
@@ -77,18 +75,12 @@ class AccountCardInteractionTest {
             accounts = listOf(customAccount),
             institution = aidvantage,
             onAccountClick = { editingAccount = it },
-            onHandleInstitutionClick = { _, name, _, _ -> openedAppInstitution = name },
-            onOpenWebsite = { openedWebsiteUrl = it },
-            onOpenAppPicker = { _, _, _ -> },
             onEditInstitution = { editingInstitutionName = it.name },
           )
           InstitutionAccountsCard(
             accounts = listOf(syncedAccount),
             institution = chase,
             onAccountClick = { editingAccount = it },
-            onHandleInstitutionClick = { _, name, _, _ -> openedAppInstitution = name },
-            onOpenWebsite = { openedWebsiteUrl = it },
-            onOpenAppPicker = { _, _, _ -> },
             onEditInstitution = { editingInstitutionName = it.name },
           )
         }
@@ -115,30 +107,27 @@ class AccountCardInteractionTest {
     composeTestRule.onNodeWithText("Total Checking").assertIsDisplayed()
     composeTestRule.onNodeWithText("$5,432.10").assertIsDisplayed()
 
-    // Only the logo launches the Chrome bottom sheet website or linked app.
+    // Tapping anywhere in an institution's row (logo, title, or header) opens its modal view.
     composeTestRule.onNodeWithTag("institution_logo_button_${aidvantage.id}").performClick()
-    composeTestRule.waitForIdle()
-    assertEquals(
-      "https://myaccount.aidvantage.studentaid.gov/AccountSummary?LandingFrom=CALM",
-      openedWebsiteUrl,
-    )
-    composeTestRule.onNodeWithTag("institution_name_button_${aidvantage.id}").performClick()
     composeTestRule.waitForIdle()
     assertEquals("Aidvantage", editingInstitutionName)
 
-    composeTestRule.onNodeWithTag("institution_logo_button_${chase.id}").performClick()
-    composeTestRule.waitForIdle()
-    assertEquals("Chase", openedAppInstitution)
+    editingInstitutionName = null
     composeTestRule.onNodeWithTag("institution_name_button_${chase.id}").performClick()
     composeTestRule.waitForIdle()
     assertEquals("Chase", editingInstitutionName)
+
+    editingInstitutionName = null
+    composeTestRule.onNodeWithTag("institution_header_${aidvantage.id}").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals("Aidvantage", editingInstitutionName)
     assertNull(editingAccount)
 
     // Tapping account balance row opens EditAccountSheet (rename + recategorize) for custom account
-    openedWebsiteUrl = null
+    editingInstitutionName = null
     composeTestRule.onNodeWithTag("account_row_${customAccount.id}").performClick()
     composeTestRule.waitForIdle()
-    assertNull(openedWebsiteUrl)
+    assertNull(editingInstitutionName)
     assertEquals(customAccount.id, editingAccount?.id)
     composeTestRule.onNodeWithTag("readonly_account_balance").assertIsDisplayed()
     composeTestRule.onNodeWithTag("edit_account_primary_title").assertIsDisplayed().performClick()

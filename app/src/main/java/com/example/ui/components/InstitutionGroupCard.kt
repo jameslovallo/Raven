@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -42,7 +43,6 @@ import com.example.core.OrganizationLogic
 import com.example.data.model.AccountItem
 import com.example.data.model.CategoryGroup
 import com.example.data.model.DashboardSection
-import com.example.data.model.InstitutionCatalog
 import com.example.data.model.InstitutionDestination
 import com.example.data.model.InstitutionItem
 import com.example.data.model.formatCurrencyCents
@@ -53,9 +53,6 @@ fun CategoryGroupSection(
   group: CategoryGroup,
   institutions: List<InstitutionItem>,
   onAccountClick: (AccountItem) -> Unit,
-  onHandleInstitutionClick: (List<String>, String, String?, (List<AppInfo>) -> Unit) -> Unit,
-  onOpenWebsite: (String) -> Unit,
-  onOpenAppPicker: (List<String>, String, List<AppInfo>) -> Unit,
   onEditInstitution: (InstitutionItem) -> Unit = {},
 ) {
   AnimatedVisibility(
@@ -97,9 +94,6 @@ fun CategoryGroupSection(
               institutionsById[accounts.first().institutionId]
                 ?: InstitutionItem(id = accounts.first().institutionId, name = "Institution"),
             onAccountClick = onAccountClick,
-            onHandleInstitutionClick = onHandleInstitutionClick,
-            onOpenWebsite = onOpenWebsite,
-            onOpenAppPicker = onOpenAppPicker,
             onEditInstitution = onEditInstitution,
           )
         }
@@ -113,12 +107,8 @@ fun InstitutionAccountsCard(
   accounts: List<AccountItem>,
   institution: InstitutionItem,
   onAccountClick: (AccountItem) -> Unit,
-  onHandleInstitutionClick: (List<String>, String, String?, (List<AppInfo>) -> Unit) -> Unit,
-  onOpenWebsite: (String) -> Unit,
-  onOpenAppPicker: (List<String>, String, List<AppInfo>) -> Unit,
   onEditInstitution: (InstitutionItem) -> Unit = {},
 ) {
-  val websiteDestination = institution.destination as? InstitutionDestination.Website
   Surface(
     shape = RoundedCornerShape(22.dp),
     color = RavenTonalRoles.lowerSheetCard(),
@@ -129,6 +119,9 @@ fun InstitutionAccountsCard(
         modifier =
           Modifier.fillMaxWidth()
             .heightIn(min = 48.dp)
+            .clickable(role = Role.Button, onClickLabel = "Open ${institution.name}") {
+              onEditInstitution(institution)
+            }
             .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 10.dp)
             .testTag("institution_header_${institution.id}"),
         verticalAlignment = Alignment.CenterVertically,
@@ -136,23 +129,6 @@ fun InstitutionAccountsCard(
         Box(
           modifier =
             Modifier.size(36.dp)
-              .clickable {
-                if (websiteDestination != null) {
-                  onOpenWebsite(websiteDestination.url)
-                } else {
-                  val brand =
-                    InstitutionCatalog.findById(institution.id)
-                      ?: InstitutionCatalog.matchByInstitutionName(institution.name)
-                  val accountIds = accounts.map { it.id }
-                  onHandleInstitutionClick(
-                    accountIds,
-                    institution.name,
-                    brand?.domain,
-                  ) { apps ->
-                    onOpenAppPicker(accountIds, institution.name, apps)
-                  }
-                }
-              }
               .testTag("institution_logo_button_${institution.id}"),
           contentAlignment = Alignment.Center,
         ) {
@@ -176,7 +152,6 @@ fun InstitutionAccountsCard(
           overflow = TextOverflow.Ellipsis,
           modifier =
             Modifier.weight(1f)
-              .clickable { onEditInstitution(institution) }
               .testTag("institution_name_button_${institution.id}"),
         )
       }

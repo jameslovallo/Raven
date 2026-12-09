@@ -317,14 +317,6 @@ fun DashboardScreen(
                   onAccountClick = { account -> editingAccountId = account.id },
                   onAddClick = { showAddSheet = true },
                   onImportClick = { showSettingsSheet = true },
-                  onHandleInstitutionClick = onHandleInstitutionClick,
-                  onOpenWebsite = onOpenWebsite,
-                  onOpenAppPicker = { accountIds, title, apps ->
-                    appPickerFromSettings = false
-                    reopenInstitutionIdOnPickerClose = null
-                    availableAppsForPicker = apps
-                    pendingAppPicker = accountIds to title
-                  },
                   onEditInstitution = { institution ->
                     editingInstitutionId = institution.id
                   },
@@ -537,9 +529,6 @@ private fun CategoryPagerPage(
   onAccountClick: (AccountItem) -> Unit,
   onAddClick: () -> Unit,
   onImportClick: () -> Unit,
-  onHandleInstitutionClick: (List<String>, String, String?, (List<AppInfo>) -> Unit) -> Unit,
-  onOpenWebsite: (String) -> Unit,
-  onOpenAppPicker: (List<String>, String, List<AppInfo>) -> Unit,
   onEditInstitution: (InstitutionItem) -> Unit,
 ) {
   val populatedGroups =
@@ -567,9 +556,6 @@ private fun CategoryPagerPage(
           group = group,
           institutions = institutions,
           onAccountClick = onAccountClick,
-          onHandleInstitutionClick = onHandleInstitutionClick,
-          onOpenWebsite = onOpenWebsite,
-          onOpenAppPicker = onOpenAppPicker,
           onEditInstitution = onEditInstitution,
         )
       }
