@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.FilledTonalButton
@@ -51,154 +52,204 @@ fun InstitutionsSection(
   onEditAccount: (AccountItem) -> Unit,
   onSetAccountHidden: (String, Boolean) -> Unit,
   onRemoveClick: (SettingsOrganization) -> Unit,
+  onOpenProviderFlow: (SyncProvider) -> Unit = {},
 ) {
-  Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+  val organizationsByProvider = organizations.groupBy { it.provider }
+  val providerSections = buildList {
+    add(SyncProvider.PLAID)
+    add(SyncProvider.EXPERIAN)
+    add(SyncProvider.SIMPLEFIN)
+    if (!organizationsByProvider[SyncProvider.MANUAL].isNullOrEmpty()) {
+      add(SyncProvider.MANUAL)
+    }
+  }
+
+  Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
     Text(
       text = "Accounts",
       style = MaterialTheme.typography.headlineSmall,
       fontWeight = FontWeight.Bold,
       color = MaterialTheme.colorScheme.onBackground,
     )
-    Surface(
-      shape = RoundedCornerShape(24.dp),
-      color = cardColor,
-      modifier = Modifier.fillMaxWidth(),
-    ) {
-      if (organizations.isEmpty()) {
-        Box(
-          modifier = Modifier.fillMaxWidth().padding(28.dp),
-          contentAlignment = Alignment.Center,
-        ) {
-          Text(
-            text = "No accounts connected",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
+
+    providerSections.forEach { provider ->
+      val providerTitle =
+        when (provider) {
+          SyncProvider.PLAID -> "Plaid"
+          SyncProvider.EXPERIAN -> "Experian"
+          SyncProvider.SIMPLEFIN -> "SimpleFIN"
+          SyncProvider.MANUAL -> "Legacy manual"
         }
-      } else {
-        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-          organizations.forEachIndexed { index, org ->
-            val providerName =
-              when (org.provider) {
-                SyncProvider.PLAID -> "Plaid"
-                SyncProvider.SIMPLEFIN -> "SimpleFIN"
-                SyncProvider.EXPERIAN -> "Experian"
-                SyncProvider.MANUAL -> "Legacy manual"
-              }
-            Row(
-              modifier =
-                Modifier.fillMaxWidth()
-                  .padding(horizontal = 14.dp, vertical = 12.dp)
-                  .testTag("settings_org_row_${org.key}"),
-              verticalAlignment = Alignment.CenterVertically,
+      val providerOrgs = organizationsByProvider[provider].orEmpty()
+
+      Column(
+        modifier = Modifier.fillMaxWidth().testTag("settings_provider_group_${provider.name}"),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          if (provider != SyncProvider.MANUAL) {
+            IconButton(
+              onClick = { onOpenProviderFlow(provider) },
+              modifier = Modifier.size(34.dp).testTag("settings_provider_sync_${provider.name}"),
             ) {
-              Box(
-                modifier =
-                  Modifier.size(48.dp)
-                    .clip(CircleShape)
-                    .clickable { onEditInstitution(org) }
-                    .testTag("org_logo_button_${org.key}"),
-                contentAlignment = Alignment.Center,
+              Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                modifier = Modifier.size(30.dp),
               ) {
-                InstitutionLogo(
-                  institutionId = org.institutionId,
-                  institutionName = org.institutionName,
-                  linkedPackageName = (org.destination as? InstitutionDestination.App)?.packageName,
-                  size = 42.dp,
-                  logoBase64 = org.logoBase64,
-                  logoUrl = org.logoUrl,
-                  logoAssetName = org.logoAssetName,
-                  accessibilityLabel = "Edit ${org.institutionName}",
-                )
-              }
-              Spacer(modifier = Modifier.width(12.dp))
-              Column(
-                modifier =
-                  Modifier.weight(1f)
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable { onEditInstitution(org) }
-                    .padding(horizontal = 4.dp, vertical = 4.dp)
-                    .testTag("org_name_button_${org.key}"),
-              ) {
-                Text(
-                  text = org.institutionName,
-                  style = MaterialTheme.typography.titleMedium,
-                  fontWeight = FontWeight.SemiBold,
-                  color = MaterialTheme.colorScheme.onSurface,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                  text = providerName,
-                  style = MaterialTheme.typography.bodyMedium,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                )
-              }
-              IconButton(
-                onClick = { onRemoveClick(org) },
-                modifier = Modifier.testTag("delete_org_${org.key}"),
-              ) {
-                Icon(
-                  imageVector = Icons.Rounded.DeleteOutline,
-                  contentDescription = "Remove ${org.institutionName}",
-                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Box(contentAlignment = Alignment.Center) {
+                  Icon(
+                    imageVector = Icons.Rounded.Sync,
+                    contentDescription = "Sync $providerTitle",
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.size(17.dp),
+                  )
+                }
               }
             }
-            org.accountIds.mapNotNull { accountId -> accounts.firstOrNull { it.id == accountId } }
-              .forEach { account ->
-                val accountName = account.accountLabel.ifBlank { account.category.displayName }
+          }
+          Text(
+            text = providerTitle,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.testTag("settings_provider_heading_${provider.name}"),
+          )
+        }
+
+        Surface(
+          shape = RoundedCornerShape(22.dp),
+          color = cardColor,
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          if (providerOrgs.isEmpty()) {
+            Box(
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            ) {
+              Text(
+                text = "No accounts connected",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          } else {
+            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+              providerOrgs.forEachIndexed { index, org ->
                 Row(
                   modifier =
                     Modifier.fillMaxWidth()
-                      .padding(start = 74.dp, end = 12.dp, top = 2.dp, bottom = 2.dp)
-                      .testTag("settings_account_row_${account.id}"),
+                      .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 8.dp)
+                      .testTag("settings_org_row_${org.key}"),
                   verticalAlignment = Alignment.CenterVertically,
                 ) {
-                  Column(
+                  Box(
+                    modifier =
+                      Modifier.size(44.dp)
+                        .clip(CircleShape)
+                        .clickable { onEditInstitution(org) }
+                        .testTag("org_logo_button_${org.key}"),
+                    contentAlignment = Alignment.Center,
+                  ) {
+                    InstitutionLogo(
+                      institutionId = org.institutionId,
+                      institutionName = org.institutionName,
+                      linkedPackageName =
+                        (org.destination as? InstitutionDestination.App)?.packageName,
+                      size = 38.dp,
+                      logoBase64 = org.logoBase64,
+                      logoUrl = org.logoUrl,
+                      logoAssetName = org.logoAssetName,
+                      accessibilityLabel = "Edit ${org.institutionName}",
+                    )
+                  }
+                  Spacer(modifier = Modifier.width(12.dp))
+                  Box(
                     modifier =
                       Modifier.weight(1f)
                         .clip(RoundedCornerShape(10.dp))
-                        .clickable { onEditAccount(account) }
-                        .padding(vertical = 8.dp, horizontal = 4.dp),
+                        .clickable { onEditInstitution(org) }
+                        .padding(horizontal = 4.dp, vertical = 6.dp)
+                        .testTag("org_name_button_${org.key}"),
                   ) {
                     Text(
-                      text = accountName,
-                      style = MaterialTheme.typography.bodyLarge,
+                      text = org.institutionName,
+                      style = MaterialTheme.typography.titleMedium,
+                      fontWeight = FontWeight.SemiBold,
                       color = MaterialTheme.colorScheme.onSurface,
-                      maxLines = 1,
-                      overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                      text =
-                        if (account.isHidden) "${account.category.displayName} · Hidden"
-                        else account.category.displayName,
-                      style = MaterialTheme.typography.bodySmall,
-                      color = MaterialTheme.colorScheme.onSurfaceVariant,
                       maxLines = 1,
                       overflow = TextOverflow.Ellipsis,
                     )
                   }
                   IconButton(
-                    onClick = { onSetAccountHidden(account.id, !account.isHidden) },
-                    modifier = Modifier.testTag("settings_account_visibility_${account.id}"),
+                    onClick = { onRemoveClick(org) },
+                    modifier = Modifier.size(34.dp).testTag("delete_org_${org.key}"),
                   ) {
                     Icon(
-                      imageVector = if (account.isHidden) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-                      contentDescription =
-                        if (account.isHidden) "Show $accountName" else "Hide $accountName",
-                      tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                      imageVector = Icons.Rounded.DeleteOutline,
+                      contentDescription = "Remove ${org.institutionName}",
+                      tint = MaterialTheme.colorScheme.error,
+                      modifier = Modifier.size(18.dp),
                     )
                   }
                 }
+                org.accountIds
+                  .mapNotNull { accountId -> accounts.firstOrNull { it.id == accountId } }
+                  .forEach { account ->
+                    val accountName = account.accountLabel.ifBlank { account.category.displayName }
+                    Row(
+                      modifier =
+                        Modifier.fillMaxWidth()
+                          .padding(start = 70.dp, end = 10.dp, top = 2.dp, bottom = 2.dp)
+                          .testTag("settings_account_row_${account.id}"),
+                      verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                      Box(
+                        modifier =
+                          Modifier.weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onEditAccount(account) }
+                            .padding(vertical = 8.dp, horizontal = 4.dp),
+                      ) {
+                        Text(
+                          text = accountName,
+                          style = MaterialTheme.typography.bodyLarge,
+                          color =
+                            if (account.isHidden) MaterialTheme.colorScheme.onSurfaceVariant
+                            else MaterialTheme.colorScheme.onSurface,
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis,
+                        )
+                      }
+                      IconButton(
+                        onClick = { onSetAccountHidden(account.id, !account.isHidden) },
+                        modifier =
+                          Modifier.size(34.dp).testTag("settings_account_visibility_${account.id}"),
+                      ) {
+                        Icon(
+                          imageVector =
+                            if (account.isHidden) Icons.Rounded.VisibilityOff
+                            else Icons.Rounded.Visibility,
+                          contentDescription =
+                            if (account.isHidden) "Show $accountName" else "Hide $accountName",
+                          tint =
+                            if (account.isHidden) MaterialTheme.colorScheme.secondary
+                            else MaterialTheme.colorScheme.primary,
+                          modifier = Modifier.size(18.dp),
+                        )
+                      }
+                    }
+                  }
+                if (index < providerOrgs.lastIndex) {
+                  HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                  )
+                }
               }
-            if (index < organizations.lastIndex) {
-              HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 16.dp),
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-              )
             }
           }
         }

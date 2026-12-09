@@ -91,7 +91,6 @@ class AccountCardInteractionTest {
             institution = if (selected.institutionId == "aidvantage") aidvantage else chase,
             onDismiss = { editingAccount = null },
             onUpdate = { _, _, _, _ -> editingAccount = null },
-            onSetAccountHidden = { _, _ -> editingAccount = null },
           )
         }
       }
@@ -130,6 +129,7 @@ class AccountCardInteractionTest {
     assertNull(editingInstitutionName)
     assertEquals(customAccount.id, editingAccount?.id)
     composeTestRule.onNodeWithTag("readonly_account_balance").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("hide_account_button").assertDoesNotExist()
     composeTestRule.onNodeWithTag("edit_account_primary_title").assertIsDisplayed().performClick()
     composeTestRule.onNodeWithTag("edit_label_input").assertIsDisplayed()
     composeTestRule.onNodeWithTag("edit_category_selector").assertIsDisplayed()
@@ -199,6 +199,7 @@ class AccountCardInteractionTest {
     var editedOrganization: String? = null
     var editedAccount: String? = null
     var visibilityChanged: Pair<String, Boolean>? = null
+    var openedProviderFlow: SyncProvider? = null
 
     composeTestRule.setContent {
       RavenTheme {
@@ -219,6 +220,7 @@ class AccountCardInteractionTest {
           onUnlinkLocalFolder = {},
           onConnectDrive = {},
           onDisconnectDrive = {},
+          onOpenProviderFlow = { openedProviderFlow = it },
         )
       }
     }
@@ -229,6 +231,16 @@ class AccountCardInteractionTest {
     composeTestRule.onNodeWithText("Institutions").assertDoesNotExist()
     composeTestRule.onNodeWithText("Not connected").assertDoesNotExist()
     composeTestRule.onNodeWithTag("connect_drive_button").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("settings_provider_heading_PLAID").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("settings_provider_heading_EXPERIAN").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("settings_provider_heading_SIMPLEFIN").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Loans · Hidden").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("settings_provider_sync_PLAID").performScrollTo().performClick()
+    assertEquals(SyncProvider.PLAID, openedProviderFlow)
+    composeTestRule.onNodeWithTag("settings_provider_sync_EXPERIAN").performScrollTo().performClick()
+    assertEquals(SyncProvider.EXPERIAN, openedProviderFlow)
+    composeTestRule.onNodeWithTag("settings_provider_sync_SIMPLEFIN").performScrollTo().performClick()
+    assertEquals(SyncProvider.SIMPLEFIN, openedProviderFlow)
     composeTestRule.onNodeWithTag("choose_folder_button").performScrollTo().assertIsDisplayed()
 
     // Either institution control opens the institution editor.

@@ -20,13 +20,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -71,7 +66,6 @@ fun EditAccountSheet(
     accountLabel: String,
     category: AccountCategory,
   ) -> Unit,
-  onSetAccountHidden: (String, Boolean) -> Unit,
   onSaveAccountReminder: (
     accountId: String,
     reminderDate: LocalDate?,
@@ -159,20 +153,6 @@ fun EditAccountSheet(
         titleTestTag = "edit_account_primary_title",
         titleInputTestTag = "edit_label_input",
         subtitleTestTag = "edit_account_secondary_institution",
-        trailingContent = {
-          IconButton(
-            onClick = { onSetAccountHidden(account.id, !account.isHidden) },
-            modifier = Modifier.testTag("hide_account_button"),
-          ) {
-            Icon(
-              imageVector =
-                if (account.isHidden) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-              contentDescription =
-                if (account.isHidden) "Show account in overview" else "Hide account from overview",
-              tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-          }
-        },
       )
 
       Spacer(modifier = Modifier.height(20.dp))

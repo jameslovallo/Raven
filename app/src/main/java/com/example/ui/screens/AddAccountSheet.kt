@@ -57,9 +57,12 @@ fun AddAccountSheet(
   onLaunchPlaidLink: (PlaidProductFocus) -> Unit,
   onConnectSimpleFin: (String) -> Unit,
   onStartExperianImport: () -> Unit = {},
+  startOnSimpleFin: Boolean = false,
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-  var page by remember { mutableStateOf(ConnectPage.CHOOSER) }
+  var page by remember(startOnSimpleFin) {
+    mutableStateOf(if (startOnSimpleFin) ConnectPage.SIMPLEFIN else ConnectPage.CHOOSER)
+  }
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
@@ -76,7 +79,7 @@ fun AddAccountSheet(
           .padding(bottom = 28.dp)
     ) {
       Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        if (page != ConnectPage.CHOOSER) {
+        if (page != ConnectPage.CHOOSER && !startOnSimpleFin) {
           IconButton(
             onClick = {
               page = ConnectPage.CHOOSER
@@ -112,12 +115,6 @@ fun AddAccountSheet(
               onLaunchPlaidLink(PlaidProductFocus.ALL)
             }
             ConnectChoiceButton(
-              icon = Icons.Rounded.Sync,
-              title = "SimpleFIN",
-              subtitle = "Credit unions, loan servicers and retirement accounts",
-              tag = "connect_choice_simplefin",
-            ) { page = ConnectPage.SIMPLEFIN }
-            ConnectChoiceButton(
               icon = Icons.Rounded.AccountBalance,
               title = "Experian",
               subtitle = "Review accounts from your credit report",
@@ -126,6 +123,12 @@ fun AddAccountSheet(
               onStartExperianImport()
               onDismiss()
             }
+            ConnectChoiceButton(
+              icon = Icons.Rounded.Sync,
+              title = "SimpleFIN",
+              subtitle = "Credit unions, loan servicers and retirement accounts",
+              tag = "connect_choice_simplefin",
+            ) { page = ConnectPage.SIMPLEFIN }
           }
         }
         ConnectPage.SIMPLEFIN -> {

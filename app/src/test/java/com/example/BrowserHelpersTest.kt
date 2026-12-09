@@ -218,9 +218,14 @@ class BrowserHelpersTest {
     }
 
     composeTestRule.onNodeWithTag("connect_choice_plaid").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("connect_choice_simplefin").assertIsDisplayed()
     composeTestRule.onNodeWithTag("connect_choice_experian").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("connect_choice_simplefin").assertIsDisplayed()
     composeTestRule.onNodeWithTag("connect_choice_manual").assertDoesNotExist()
+    val plaidTop = composeTestRule.onNodeWithTag("connect_choice_plaid").getBoundsInRoot().top
+    val experianTop = composeTestRule.onNodeWithTag("connect_choice_experian").getBoundsInRoot().top
+    val simpleFinTop = composeTestRule.onNodeWithTag("connect_choice_simplefin").getBoundsInRoot().top
+    assertTrue(plaidTop < experianTop)
+    assertTrue(experianTop < simpleFinTop)
   }
 
   @Test

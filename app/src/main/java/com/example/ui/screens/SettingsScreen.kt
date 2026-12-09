@@ -45,6 +45,7 @@ import com.example.data.model.AccountItem
 import com.example.data.model.InstitutionItem
 import com.example.data.model.LinkedConnection
 import com.example.data.model.SyncMetadata
+import com.example.data.model.SyncProvider
 import com.example.ui.components.CrossDeviceSyncSection
 import com.example.ui.components.InstitutionsSection
 import com.example.ui.components.PassphraseSetupDialog
@@ -70,6 +71,7 @@ fun SettingsScreen(
   onUnlinkLocalFolder: () -> Unit,
   onConnectDrive: (String) -> Unit = {},
   onDisconnectDrive: () -> Unit,
+  onOpenProviderFlow: (SyncProvider) -> Unit = {},
 ) {
   var showPassphraseSetup by remember { mutableStateOf(false) }
   var pendingRemovalOrg by remember { mutableStateOf<SettingsOrganization?>(null) }
@@ -188,6 +190,7 @@ fun SettingsScreen(
         onEditAccount = onEditAccount,
         onSetAccountHidden = onSetAccountHidden,
         onRemoveClick = { pendingRemovalOrg = it },
+        onOpenProviderFlow = onOpenProviderFlow,
       )
 
       CrossDeviceSyncSection(

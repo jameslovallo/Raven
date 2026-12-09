@@ -73,6 +73,7 @@ import com.example.data.model.DashboardSection
 import com.example.data.model.InstitutionItem
 import com.example.data.model.InstitutionDestination
 import com.example.data.model.ReminderFrequency
+import com.example.data.model.SyncProvider
 import com.example.data.model.formatCurrencyCents
 import com.example.data.manual.ExperianAccountDraft
 import com.example.data.sync.PlaidProductFocus
@@ -151,6 +152,7 @@ fun DashboardScreen(
     rememberPagerState(initialPage = selectedGlobalIndex, pageCount = { PagerSections.size })
 
   var showAddSheet by remember { mutableStateOf(false) }
+  var startAddSheetOnSimpleFin by remember { mutableStateOf(false) }
   var showExperianImport by remember { mutableStateOf(false) }
   var showSettingsSheet by remember { mutableStateOf(false) }
   var editingAccountId by remember { mutableStateOf<String?>(null) }
@@ -315,7 +317,10 @@ fun DashboardScreen(
                   hasAnyAccounts = uiState.accounts.isNotEmpty(),
                   isLoading = uiState.isLoading,
                   onAccountClick = { account -> editingAccountId = account.id },
-                  onAddClick = { showAddSheet = true },
+                  onAddClick = {
+                    startAddSheetOnSimpleFin = false
+                    showAddSheet = true
+                  },
                   onImportClick = { showSettingsSheet = true },
                   onEditInstitution = { institution ->
                     editingInstitutionId = institution.id
@@ -341,7 +346,10 @@ fun DashboardScreen(
                 selectedIndex = selectedGlobalIndex,
                 pagerState = pagerState,
                 onSelectSection = selectAndScroll,
-                onAddClick = { showAddSheet = true },
+                onAddClick = {
+                  startAddSheetOnSimpleFin = false
+                  showAddSheet = true
+                },
               )
             }
           }
@@ -353,11 +361,16 @@ fun DashboardScreen(
   if (showAddSheet) {
     AddAccountSheet(
       isSyncing = uiState.isSyncing,
-      onDismiss = { showAddSheet = false },
+      startOnSimpleFin = startAddSheetOnSimpleFin,
+      onDismiss = {
+        showAddSheet = false
+        startAddSheetOnSimpleFin = false
+      },
       onLaunchPlaidLink = onLaunchPlaidLink,
       onConnectSimpleFin = onConnectSimpleFin,
       onStartExperianImport = {
         showAddSheet = false
+        startAddSheetOnSimpleFin = false
         showExperianImport = true
       },
     )
@@ -390,10 +403,6 @@ fun DashboardScreen(
       onDismiss = { editingAccountId = null },
       onUpdate = { id, name, label, category ->
         onUpdateAccount(id, name, label, category)
-        editingAccountId = null
-      },
-      onSetAccountHidden = { id, hidden ->
-        onSetAccountHidden(id, hidden)
         editingAccountId = null
       },
       onSaveAccountReminder = onSaveAccountReminder,
@@ -433,6 +442,18 @@ fun DashboardScreen(
       onUnlinkLocalFolder = onUnlinkLocalFolder,
       onConnectDrive = onConnectDrive,
       onDisconnectDrive = onDisconnectDrive,
+      onOpenProviderFlow = { provider ->
+        showSettingsSheet = false
+        when (provider) {
+          SyncProvider.PLAID -> onLaunchPlaidLink(PlaidProductFocus.ALL)
+          SyncProvider.EXPERIAN -> showExperianImport = true
+          SyncProvider.SIMPLEFIN -> {
+            startAddSheetOnSimpleFin = true
+            showAddSheet = true
+          }
+          SyncProvider.MANUAL -> Unit
+        }
+      },
     )
   }
 
