@@ -107,12 +107,16 @@ class AccountCardInteractionTest {
     composeTestRule.onNodeWithText("$5,432.10").assertIsDisplayed()
 
     // Tapping anywhere in an institution's row (logo, title, or header) opens its modal view.
-    composeTestRule.onNodeWithTag("institution_logo_button_${aidvantage.id}").performClick()
+    composeTestRule
+      .onNodeWithTag("institution_logo_button_${aidvantage.id}", useUnmergedTree = true)
+      .performClick()
     composeTestRule.waitForIdle()
     assertEquals("Aidvantage", editingInstitutionName)
 
     editingInstitutionName = null
-    composeTestRule.onNodeWithTag("institution_name_button_${chase.id}").performClick()
+    composeTestRule
+      .onNodeWithTag("institution_name_button_${chase.id}", useUnmergedTree = true)
+      .performClick()
     composeTestRule.waitForIdle()
     assertEquals("Chase", editingInstitutionName)
 
