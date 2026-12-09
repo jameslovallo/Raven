@@ -5,6 +5,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -26,6 +28,7 @@ import com.example.ui.theme.RavenTheme
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -238,12 +241,32 @@ class AccountCardInteractionTest {
     composeTestRule.onNodeWithTag("settings_provider_heading_PLAID").assertIsDisplayed()
     composeTestRule.onNodeWithTag("settings_provider_heading_EXPERIAN").assertIsDisplayed()
     composeTestRule.onNodeWithTag("settings_provider_heading_SIMPLEFIN").assertIsDisplayed()
+    composeTestRule.onNodeWithText("No accounts connected").assertDoesNotExist()
     composeTestRule.onNodeWithText("Loans · Hidden").assertDoesNotExist()
-    composeTestRule.onNodeWithTag("settings_provider_sync_PLAID").performScrollTo().performClick()
+    val plaidHeadingBounds =
+      composeTestRule.onNodeWithTag("settings_provider_heading_PLAID").getBoundsInRoot()
+    val plaidSyncBounds =
+      composeTestRule.onNodeWithTag("settings_provider_sync_PLAID").getBoundsInRoot()
+    assertTrue(plaidHeadingBounds.right <= plaidSyncBounds.left)
+    composeTestRule
+      .onNodeWithTag("settings_provider_sync_PLAID")
+      .assertTextContains("Sync")
+      .performScrollTo()
+      .performClick()
     assertEquals(SyncProvider.PLAID, openedProviderFlow)
-    composeTestRule.onNodeWithTag("settings_provider_sync_EXPERIAN").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag("settings_provider_sync_EXPERIAN").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("settings_provider_sync_SIMPLEFIN").assertDoesNotExist()
+    composeTestRule
+      .onNodeWithTag("settings_provider_get_started_EXPERIAN")
+      .assertTextContains("Get started")
+      .performScrollTo()
+      .performClick()
     assertEquals(SyncProvider.EXPERIAN, openedProviderFlow)
-    composeTestRule.onNodeWithTag("settings_provider_sync_SIMPLEFIN").performScrollTo().performClick()
+    composeTestRule
+      .onNodeWithTag("settings_provider_get_started_SIMPLEFIN")
+      .assertTextContains("Get started")
+      .performScrollTo()
+      .performClick()
     assertEquals(SyncProvider.SIMPLEFIN, openedProviderFlow)
     composeTestRule.onNodeWithTag("choose_folder_button").performScrollTo().assertIsDisplayed()
 

@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Visibility
@@ -89,54 +91,62 @@ fun InstitutionsSection(
         Row(
           modifier = Modifier.fillMaxWidth(),
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+          Text(
+            text = providerTitle,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).testTag("settings_provider_heading_${provider.name}"),
+          )
           if (provider != SyncProvider.MANUAL) {
-            IconButton(
-              onClick = { onOpenProviderFlow(provider) },
-              modifier = Modifier.size(34.dp).testTag("settings_provider_sync_${provider.name}"),
-            ) {
-              Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                modifier = Modifier.size(30.dp),
+            if (providerOrgs.isEmpty()) {
+              FilledTonalButton(
+                onClick = { onOpenProviderFlow(provider) },
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                modifier = Modifier.testTag("settings_provider_get_started_${provider.name}"),
               ) {
-                Box(contentAlignment = Alignment.Center) {
-                  Icon(
-                    imageVector = Icons.Rounded.Sync,
-                    contentDescription = "Sync $providerTitle",
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier = Modifier.size(17.dp),
-                  )
-                }
+                Icon(
+                  imageVector = Icons.Rounded.Add,
+                  contentDescription = null,
+                  modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                  text = "Get started",
+                  style = MaterialTheme.typography.labelLarge,
+                )
+              }
+            } else {
+              FilledTonalButton(
+                onClick = { onOpenProviderFlow(provider) },
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                modifier = Modifier.testTag("settings_provider_sync_${provider.name}"),
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.Sync,
+                  contentDescription = null,
+                  modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                  text = "Sync",
+                  style = MaterialTheme.typography.labelLarge,
+                )
               }
             }
           }
-          Text(
-            text = providerTitle,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.testTag("settings_provider_heading_${provider.name}"),
-          )
         }
 
-        Surface(
-          shape = RoundedCornerShape(22.dp),
-          color = cardColor,
-          modifier = Modifier.fillMaxWidth(),
-        ) {
-          if (providerOrgs.isEmpty()) {
-            Box(
-              modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-            ) {
-              Text(
-                text = "No accounts connected",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-            }
-          } else {
+        if (providerOrgs.isNotEmpty()) {
+          Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = cardColor,
+            modifier = Modifier.fillMaxWidth(),
+          ) {
             Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
               providerOrgs.forEachIndexed { index, org ->
                 Row(
@@ -305,7 +315,7 @@ fun CrossDeviceSyncSection(
           verticalAlignment = Alignment.CenterVertically,
         ) {
           Icon(
-            painter = painterResource(R.drawable.ic_google_drive),
+            painter = painterResource(R.drawable.ic_mirror_stack),
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(24.dp),
@@ -359,7 +369,7 @@ fun CrossDeviceSyncSection(
           verticalAlignment = Alignment.CenterVertically,
         ) {
           Icon(
-            painter = painterResource(R.drawable.ic_google_drive),
+            painter = painterResource(R.drawable.ic_mirror_stack),
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(24.dp),
