@@ -51,11 +51,6 @@ import com.example.ui.components.PassphraseSetupDialog
 import com.example.ui.components.RemoveOrganizationDialog
 import com.example.ui.theme.RavenTonalRoles
 
-private enum class PendingSyncSetupTarget {
-  LOCAL_FOLDER,
-  GOOGLE_DRIVE,
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
@@ -73,10 +68,10 @@ fun SettingsScreen(
   onSetupSync: (String) -> Unit,
   onPickLocalFolder: () -> Unit,
   onUnlinkLocalFolder: () -> Unit,
-  onConnectDrive: (String) -> Unit,
+  onConnectDrive: (String) -> Unit = {},
   onDisconnectDrive: () -> Unit,
 ) {
-  var pendingSetupTarget by remember { mutableStateOf<PendingSyncSetupTarget?>(null) }
+  var showPassphraseSetup by remember { mutableStateOf(false) }
   var pendingRemovalOrg by remember { mutableStateOf<SettingsOrganization?>(null) }
 
   val organizations =
@@ -96,20 +91,15 @@ fun SettingsScreen(
     )
   }
 
-  pendingSetupTarget?.let { target ->
+  if (showPassphraseSetup) {
     PassphraseSetupDialog(
       initialPassphrase = savedPassphraseHint,
       onConfirm = { entered ->
-        when (target) {
-          PendingSyncSetupTarget.LOCAL_FOLDER -> {
-            onSetupSync(entered)
-            onPickLocalFolder()
-          }
-          PendingSyncSetupTarget.GOOGLE_DRIVE -> onConnectDrive(entered)
-        }
-        pendingSetupTarget = null
+        onSetupSync(entered)
+        onPickLocalFolder()
+        showPassphraseSetup = false
       },
-      onDismiss = { pendingSetupTarget = null },
+      onDismiss = { showPassphraseSetup = false },
     )
   }
 
@@ -206,16 +196,9 @@ fun SettingsScreen(
         cardColor = cardColor,
         onChooseFolder = {
           if (!syncMetadata.hasPassphrase) {
-            pendingSetupTarget = PendingSyncSetupTarget.LOCAL_FOLDER
+            showPassphraseSetup = true
           } else {
             onPickLocalFolder()
-          }
-        },
-        onConnectDrive = {
-          if (!syncMetadata.hasPassphrase || savedPassphraseHint.isBlank()) {
-            pendingSetupTarget = PendingSyncSetupTarget.GOOGLE_DRIVE
-          } else {
-            onConnectDrive(savedPassphraseHint)
           }
         },
         onUnlinkLocalFolder = onUnlinkLocalFolder,

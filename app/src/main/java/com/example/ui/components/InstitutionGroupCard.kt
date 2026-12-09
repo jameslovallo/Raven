@@ -54,7 +54,7 @@ fun CategoryGroupSection(
   institutions: List<InstitutionItem>,
   onAccountClick: (AccountItem) -> Unit,
   onHandleInstitutionClick: (List<String>, String, String?, (List<AppInfo>) -> Unit) -> Unit,
-  onOpenManualBrowser: (String?) -> Unit,
+  onOpenWebsite: (String) -> Unit,
   onOpenAppPicker: (List<String>, String, List<AppInfo>) -> Unit,
   onEditInstitution: (InstitutionItem) -> Unit = {},
 ) {
@@ -98,7 +98,7 @@ fun CategoryGroupSection(
                 ?: InstitutionItem(id = accounts.first().institutionId, name = "Institution"),
             onAccountClick = onAccountClick,
             onHandleInstitutionClick = onHandleInstitutionClick,
-            onOpenManualBrowser = onOpenManualBrowser,
+            onOpenWebsite = onOpenWebsite,
             onOpenAppPicker = onOpenAppPicker,
             onEditInstitution = onEditInstitution,
           )
@@ -114,7 +114,7 @@ fun InstitutionAccountsCard(
   institution: InstitutionItem,
   onAccountClick: (AccountItem) -> Unit,
   onHandleInstitutionClick: (List<String>, String, String?, (List<AppInfo>) -> Unit) -> Unit,
-  onOpenManualBrowser: (String?) -> Unit,
+  onOpenWebsite: (String) -> Unit,
   onOpenAppPicker: (List<String>, String, List<AppInfo>) -> Unit,
   onEditInstitution: (InstitutionItem) -> Unit = {},
 ) {
@@ -138,7 +138,7 @@ fun InstitutionAccountsCard(
             Modifier.size(36.dp)
               .clickable {
                 if (websiteDestination != null) {
-                  onOpenManualBrowser(accounts.firstOrNull()?.id)
+                  onOpenWebsite(websiteDestination.url)
                 } else {
                   val brand =
                     InstitutionCatalog.findById(institution.id)

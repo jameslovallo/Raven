@@ -13,11 +13,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CloudDone
-import androidx.compose.material.icons.rounded.CloudOff
-import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.FilledTonalButton
@@ -34,12 +30,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.core.OrganizationLogic
 import com.example.core.SettingsOrganization
 import com.example.data.model.AccountItem
+import com.example.data.model.InstitutionDestination
 import com.example.data.model.SyncMetadata
 import com.example.data.model.SyncProvider
 
@@ -55,7 +54,7 @@ fun InstitutionsSection(
 ) {
   Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
     Text(
-      text = "Institutions",
+      text = "Accounts",
       style = MaterialTheme.typography.headlineSmall,
       fontWeight = FontWeight.Bold,
       color = MaterialTheme.colorScheme.onBackground,
@@ -71,7 +70,7 @@ fun InstitutionsSection(
           contentAlignment = Alignment.Center,
         ) {
           Text(
-            text = "No institutions connected",
+            text = "No accounts connected",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -104,6 +103,7 @@ fun InstitutionsSection(
                 InstitutionLogo(
                   institutionId = org.institutionId,
                   institutionName = org.institutionName,
+                  linkedPackageName = (org.destination as? InstitutionDestination.App)?.packageName,
                   size = 42.dp,
                   logoBase64 = org.logoBase64,
                   logoUrl = org.logoUrl,
@@ -213,7 +213,6 @@ fun CrossDeviceSyncSection(
   isSyncing: Boolean,
   cardColor: Color,
   onChooseFolder: () -> Unit,
-  onConnectDrive: () -> Unit,
   onUnlinkLocalFolder: () -> Unit,
   onDisconnectDrive: () -> Unit,
 ) {
@@ -255,9 +254,10 @@ fun CrossDeviceSyncSection(
           verticalAlignment = Alignment.CenterVertically,
         ) {
           Icon(
-            imageVector = if (hasDriveSync) Icons.Rounded.CloudDone else Icons.Rounded.FolderOpen,
+            painter = painterResource(R.drawable.ic_google_drive),
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(24.dp),
           )
           Spacer(modifier = Modifier.width(14.dp))
           Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -308,41 +308,10 @@ fun CrossDeviceSyncSection(
           verticalAlignment = Alignment.CenterVertically,
         ) {
           Icon(
-            imageVector = Icons.Rounded.CloudOff,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-          Spacer(modifier = Modifier.width(14.dp))
-          Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-              text = "Not connected",
-              style = MaterialTheme.typography.titleMedium,
-              color = MaterialTheme.colorScheme.onSurface,
-              modifier = Modifier.testTag("sync_connection_status"),
-            )
-            Text(
-              text = lastSyncLine,
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.testTag("sync_last_sync_text"),
-            )
-          }
-        }
-      }
-
-      Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = cardColor,
-        modifier = Modifier.fillMaxWidth(),
-      ) {
-        Row(
-          modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Icon(
-            imageVector = Icons.Rounded.FolderOpen,
+            painter = painterResource(R.drawable.ic_google_drive),
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(24.dp),
           )
           Spacer(modifier = Modifier.width(14.dp))
           Text(
@@ -358,38 +327,6 @@ fun CrossDeviceSyncSection(
             modifier = Modifier.testTag("choose_folder_button"),
           ) {
             Text("Choose folder")
-          }
-        }
-      }
-
-      Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = cardColor,
-        modifier = Modifier.fillMaxWidth(),
-      ) {
-        Row(
-          modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Icon(
-            imageVector = Icons.Rounded.CloudQueue,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-          )
-          Spacer(modifier = Modifier.width(14.dp))
-          Text(
-            text = "Google Drive",
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.weight(1f),
-          )
-          Spacer(modifier = Modifier.width(12.dp))
-          FilledTonalButton(
-            onClick = onConnectDrive,
-            enabled = !isSyncing,
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.testTag("connect_drive_button"),
-          ) {
-            Text("Connect")
           }
         }
       }

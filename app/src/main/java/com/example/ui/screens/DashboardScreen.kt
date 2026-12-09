@@ -81,6 +81,7 @@ import com.example.ui.browser.ExperianImportScreen
 import com.example.ui.components.AccountTypeSummaryGrid
 import com.example.ui.components.AppInfo
 import com.example.ui.components.appLabelFor
+import com.example.ui.components.launchApp
 import com.example.ui.components.CapsulePagerBottomNav
 import com.example.ui.components.CategoryEmptyCard
 import com.example.ui.components.CategoryGroupSection
@@ -109,13 +110,21 @@ fun DashboardScreen(
   ) -> Unit,
   onSetAccountHidden: (accountId: String, hidden: Boolean) -> Unit,
   onRemoveOrganization: (connectionId: String?, institutionId: String, institutionName: String) -> Unit,
-  onUpdateInstitutionConfiguration: (
-    organization: SettingsOrganization,
-    institutionName: String,
+  onRenameInstitution: (
+    connectionId: String?,
+    institutionId: String,
+    oldInstitutionName: String,
+    newInstitutionName: String,
+  ) -> Unit = { _, _, _, _ -> },
+  onUpdateInstitutionImage: (
+    institutionId: String,
     newImageUri: Uri?,
     clearUploadedImage: Boolean,
+  ) -> Unit = { _, _, _ -> },
+  onSetInstitutionDestination: (
+    institutionId: String,
     destination: InstitutionDestination,
-  ) -> Unit,
+  ) -> Unit = { _, _ -> },
   onSetupSync: (String) -> Unit,
   onPickLocalFolder: () -> Unit,
   onUnlinkLocalFolder: () -> Unit,
@@ -126,7 +135,7 @@ fun DashboardScreen(
   onLinkApp: (accountIds: List<String>, packageName: String, launch: Boolean) -> Unit,
   onClearLinkedApp: (accountIds: List<String>) -> Unit,
   onLoadInstalledApps: ((List<AppInfo>) -> Unit) -> Unit,
-  onOpenManualBrowser: (accountId: String?) -> Unit,
+  onOpenWebsite: (url: String) -> Unit,
   onSaveAccountReminder: (
     accountId: String,
     reminderDate: LocalDate?,
@@ -144,12 +153,25 @@ fun DashboardScreen(
   var showAddSheet by remember { mutableStateOf(false) }
   var showExperianImport by remember { mutableStateOf(false) }
   var showSettingsSheet by remember { mutableStateOf(false) }
-  var editingAccount by remember { mutableStateOf<AccountItem?>(null) }
-  var editingInstitution by remember { mutableStateOf<SettingsOrganization?>(null) }
+  var editingAccountId by remember { mutableStateOf<String?>(null) }
+  var editingInstitutionId by remember { mutableStateOf<String?>(null) }
+  var reopenInstitutionIdOnPickerClose by remember { mutableStateOf<String?>(null) }
   var pendingAppPicker by remember { mutableStateOf<Pair<List<String>, String>?>(null) }
   var appPickerFromSettings by remember { mutableStateOf(false) }
   var availableAppsForPicker by remember { mutableStateOf<List<AppInfo>>(emptyList()) }
   var pullRefreshing by remember { mutableStateOf(false) }
+
+  val activeOrganizations =
+    remember(uiState.accounts, uiState.connections, uiState.institutions) {
+      OrganizationLogic.buildSettingsOrganizations(
+        uiState.accounts,
+        uiState.connections,
+        uiState.institutions,
+      )
+    }
+  val editingAccount = editingAccountId?.let { id -> uiState.accounts.firstOrNull { it.id == id } }
+  val editingInstitution =
+    editingInstitutionId?.let { id -> activeOrganizations.firstOrNull { it.institutionId == id } }
 
   val currentSelectedSection by rememberUpdatedState(uiState.selectedSection)
 
@@ -292,24 +314,19 @@ fun DashboardScreen(
                   institutions = uiState.institutions,
                   hasAnyAccounts = uiState.accounts.isNotEmpty(),
                   isLoading = uiState.isLoading,
-                  onAccountClick = { account -> editingAccount = account },
+                  onAccountClick = { account -> editingAccountId = account.id },
                   onAddClick = { showAddSheet = true },
                   onImportClick = { showSettingsSheet = true },
                   onHandleInstitutionClick = onHandleInstitutionClick,
-                  onOpenManualBrowser = onOpenManualBrowser,
+                  onOpenWebsite = onOpenWebsite,
                   onOpenAppPicker = { accountIds, title, apps ->
                     appPickerFromSettings = false
+                    reopenInstitutionIdOnPickerClose = null
                     availableAppsForPicker = apps
                     pendingAppPicker = accountIds to title
                   },
                   onEditInstitution = { institution ->
-                    editingInstitution =
-                      OrganizationLogic.buildSettingsOrganizations(
-                        uiState.accounts,
-                        uiState.connections,
-                        uiState.institutions,
-                      )
-                        .firstOrNull { institution.id == it.institutionId }
+                    editingInstitutionId = institution.id
                   },
                 )
               }
@@ -367,25 +384,28 @@ fun DashboardScreen(
   }
 
   editingAccount?.let { selected ->
+    val selectedInstitution =
+      uiState.institutions.firstOrNull { it.id == selected.institutionId }
+        ?: InstitutionItem(id = selected.institutionId, name = "Institution")
     EditAccountSheet(
       account = selected,
-      institution = uiState.institutions.firstOrNull { it.id == selected.institutionId }
-        ?: InstitutionItem(id = selected.institutionId, name = "Institution"),
-      linkedPackageName = uiState.linkedApps[selected.id]?.takeIf { it.isNotBlank() },
-      onDismiss = { editingAccount = null },
+      institution = selectedInstitution,
+      linkedPackageName =
+        (selectedInstitution.destination as? InstitutionDestination.App)
+          ?.packageName
+          ?.takeIf { it.isNotBlank() }
+          ?: uiState.linkedApps[selected.id]?.takeIf { it.isNotBlank() },
+      onDismiss = { editingAccountId = null },
       onUpdate = { id, name, label, category ->
         onUpdateAccount(id, name, label, category)
-        editingAccount = null
+        editingAccountId = null
       },
       onSetAccountHidden = { id, hidden ->
         onSetAccountHidden(id, hidden)
-        editingAccount = null
+        editingAccountId = null
       },
       onSaveAccountReminder = onSaveAccountReminder,
-      onOpenWebsite = { id ->
-        editingAccount = null
-        onOpenManualBrowser(id)
-      },
+      onUpdateInstitutionImage = onUpdateInstitutionImage,
     )
   }
 
@@ -407,11 +427,11 @@ fun DashboardScreen(
       isSyncing = isCurrentlySyncing,
       onEditInstitution = { organization ->
         showSettingsSheet = false
-        editingInstitution = organization
+        editingInstitutionId = organization.institutionId
       },
       onEditAccount = { account ->
         showSettingsSheet = false
-        editingAccount = account
+        editingAccountId = account.id
       },
       onSetAccountHidden = onSetAccountHidden,
       onRemoveOrganization = onRemoveOrganization,
@@ -435,26 +455,41 @@ fun DashboardScreen(
         (organization.destination as? InstitutionDestination.App)?.packageName?.let {
           appLabelFor(context, it) ?: it
         } ?: linkedPackage?.let { appLabelFor(context, it) ?: it },
-      onDismiss = { editingInstitution = null },
-      onUpdate = { updatedOrganization, name, imageUri, clearImage, destination ->
-        onUpdateInstitutionConfiguration(
-          updatedOrganization,
-          name,
-          imageUri,
-          clearImage,
-          destination,
-        )
-        editingInstitution = null
+      onDismiss = { editingInstitutionId = null },
+      onRenameInstitution = { org, newName ->
+        onRenameInstitution(org.connectionId, org.institutionId, org.institutionName, newName)
+      },
+      onUpdateInstitutionImage = onUpdateInstitutionImage,
+      onSaveDestination = { org, destination ->
+        onSetInstitutionDestination(org.institutionId, destination)
       },
       onLinkApp = {
         if (organization.accountIds.isNotEmpty()) {
-          editingInstitution = null
+          reopenInstitutionIdOnPickerClose = organization.institutionId
+          editingInstitutionId = null
           onLoadInstalledApps { apps ->
             appPickerFromSettings = true
             availableAppsForPicker = apps
             pendingAppPicker = organization.accountIds to organization.institutionName
           }
         }
+      },
+      onOpenApp = { packageName ->
+        if (launchApp(context, packageName)) {
+          editingInstitutionId = null
+        } else {
+          reopenInstitutionIdOnPickerClose = organization.institutionId
+          editingInstitutionId = null
+          onLoadInstalledApps { apps ->
+            appPickerFromSettings = true
+            availableAppsForPicker = apps
+            pendingAppPicker = organization.accountIds to organization.institutionName
+          }
+        }
+      },
+      onOpenWebsite = { org ->
+        editingInstitutionId = null
+        (org.destination as? InstitutionDestination.Website)?.url?.let(onOpenWebsite)
       },
     )
   }
@@ -468,12 +503,26 @@ fun DashboardScreen(
       onSelectApp = { pkg ->
         onLinkApp(accountIds, pkg, !appPickerFromSettings)
         pendingAppPicker = null
+        reopenInstitutionIdOnPickerClose?.let { id ->
+          editingInstitutionId = id
+          reopenInstitutionIdOnPickerClose = null
+        }
       },
       onClearApp = {
         onClearLinkedApp(accountIds)
         pendingAppPicker = null
+        reopenInstitutionIdOnPickerClose?.let { id ->
+          editingInstitutionId = id
+          reopenInstitutionIdOnPickerClose = null
+        }
       },
-      onDismiss = { pendingAppPicker = null },
+      onDismiss = {
+        pendingAppPicker = null
+        reopenInstitutionIdOnPickerClose?.let { id ->
+          editingInstitutionId = id
+          reopenInstitutionIdOnPickerClose = null
+        }
+      },
     )
   }
 }
@@ -489,7 +538,7 @@ private fun CategoryPagerPage(
   onAddClick: () -> Unit,
   onImportClick: () -> Unit,
   onHandleInstitutionClick: (List<String>, String, String?, (List<AppInfo>) -> Unit) -> Unit,
-  onOpenManualBrowser: (String?) -> Unit,
+  onOpenWebsite: (String) -> Unit,
   onOpenAppPicker: (List<String>, String, List<AppInfo>) -> Unit,
   onEditInstitution: (InstitutionItem) -> Unit,
 ) {
@@ -519,7 +568,7 @@ private fun CategoryPagerPage(
           institutions = institutions,
           onAccountClick = onAccountClick,
           onHandleInstitutionClick = onHandleInstitutionClick,
-          onOpenManualBrowser = onOpenManualBrowser,
+          onOpenWebsite = onOpenWebsite,
           onOpenAppPicker = onOpenAppPicker,
           onEditInstitution = onEditInstitution,
         )

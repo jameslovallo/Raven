@@ -65,7 +65,7 @@ class AccountCardInteractionTest {
       )
     val chase = InstitutionItem(id = "chase", name = "Chase")
 
-    var openedManualBrowserId: String? = null
+    var openedWebsiteUrl: String? = null
     var openedAppInstitution: String? = null
     var editingInstitutionName: String? = null
     var editingAccount by mutableStateOf<AccountItem?>(null)
@@ -78,7 +78,7 @@ class AccountCardInteractionTest {
             institution = aidvantage,
             onAccountClick = { editingAccount = it },
             onHandleInstitutionClick = { _, name, _, _ -> openedAppInstitution = name },
-            onOpenManualBrowser = { openedManualBrowserId = it },
+            onOpenWebsite = { openedWebsiteUrl = it },
             onOpenAppPicker = { _, _, _ -> },
             onEditInstitution = { editingInstitutionName = it.name },
           )
@@ -87,7 +87,7 @@ class AccountCardInteractionTest {
             institution = chase,
             onAccountClick = { editingAccount = it },
             onHandleInstitutionClick = { _, name, _, _ -> openedAppInstitution = name },
-            onOpenManualBrowser = { openedManualBrowserId = it },
+            onOpenWebsite = { openedWebsiteUrl = it },
             onOpenAppPicker = { _, _, _ -> },
             onEditInstitution = { editingInstitutionName = it.name },
           )
@@ -115,10 +115,13 @@ class AccountCardInteractionTest {
     composeTestRule.onNodeWithText("Total Checking").assertIsDisplayed()
     composeTestRule.onNodeWithText("$5,432.10").assertIsDisplayed()
 
-    // Only the logo launches the custom browser or linked app.
+    // Only the logo launches the Chrome bottom sheet website or linked app.
     composeTestRule.onNodeWithTag("institution_logo_button_${aidvantage.id}").performClick()
     composeTestRule.waitForIdle()
-    assertEquals(customAccount.id, openedManualBrowserId)
+    assertEquals(
+      "https://myaccount.aidvantage.studentaid.gov/AccountSummary?LandingFrom=CALM",
+      openedWebsiteUrl,
+    )
     composeTestRule.onNodeWithTag("institution_name_button_${aidvantage.id}").performClick()
     composeTestRule.waitForIdle()
     assertEquals("Aidvantage", editingInstitutionName)
@@ -132,11 +135,13 @@ class AccountCardInteractionTest {
     assertNull(editingAccount)
 
     // Tapping account balance row opens EditAccountSheet (rename + recategorize) for custom account
-    openedManualBrowserId = null
+    openedWebsiteUrl = null
     composeTestRule.onNodeWithTag("account_row_${customAccount.id}").performClick()
     composeTestRule.waitForIdle()
-    assertNull(openedManualBrowserId)
+    assertNull(openedWebsiteUrl)
     assertEquals(customAccount.id, editingAccount?.id)
+    composeTestRule.onNodeWithTag("readonly_account_balance").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("edit_account_primary_title").assertIsDisplayed().performClick()
     composeTestRule.onNodeWithTag("edit_label_input").assertIsDisplayed()
     composeTestRule.onNodeWithTag("edit_category_selector").assertIsDisplayed()
     composeTestRule.onNodeWithTag("reminder_date_button").assertIsDisplayed()
@@ -148,7 +153,8 @@ class AccountCardInteractionTest {
     composeTestRule.onNodeWithTag("account_row_${syncedAccount.id}").performClick()
     composeTestRule.waitForIdle()
     assertEquals(syncedAccount.id, editingAccount?.id)
-    composeTestRule.onNodeWithTag("edit_label_input").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("readonly_account_balance").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("edit_account_primary_title").assertIsDisplayed()
     composeTestRule.onNodeWithTag("edit_category_selector").assertIsDisplayed()
     composeTestRule.onNodeWithTag("reminder_date_button").assertIsDisplayed()
     composeTestRule.onNodeWithTag("reminder_frequency_selector").assertIsDisplayed()
@@ -230,9 +236,15 @@ class AccountCardInteractionTest {
 
     composeTestRule.waitForIdle()
 
+    composeTestRule.onNodeWithText("Accounts").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Institutions").assertDoesNotExist()
+    composeTestRule.onNodeWithText("Not connected").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("connect_drive_button").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("choose_folder_button").performScrollTo().assertIsDisplayed()
+
     // Either institution control opens the institution editor.
-    composeTestRule.onNodeWithTag("org_logo_button_${syncedOrg.key}").performClick()
-    composeTestRule.onNodeWithTag("org_name_button_${customOrg.key}").performClick()
+    composeTestRule.onNodeWithTag("org_logo_button_${syncedOrg.key}").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag("org_name_button_${customOrg.key}").performScrollTo().performClick()
     composeTestRule.waitForIdle()
     assertEquals("Aidvantage", editedOrganization)
 

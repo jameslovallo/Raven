@@ -14,16 +14,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.core.PendingDriveAction
+import com.example.data.model.InstitutionDestination
 import com.example.reminders.PaymentReminders
 import com.example.ui.RavenViewModel
-import com.example.ui.browser.ManualBrowserScreen
+import com.example.ui.browser.rememberChromeBottomSheetOpener
+import com.example.ui.components.launchApp
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.theme.RavenTheme
 import com.plaid.link.OpenPlaidLink
@@ -44,12 +45,19 @@ class MainActivity : ComponentActivity() {
         val viewModel: RavenViewModel = viewModel()
         val uiState by viewModel.uiState.collectAsStateWithLifecycle()
         val context = LocalContext.current
-        val manualBrowserRequest by viewModel.manualBrowserRequest.collectAsStateWithLifecycle()
+        val openChromeBottomSheet = rememberChromeBottomSheetOpener()
 
         val reminderAccountId = pendingManualAccountId
-        LaunchedEffect(reminderAccountId) {
-          if (reminderAccountId != null) {
-            viewModel.openManualBrowser(reminderAccountId)
+        LaunchedEffect(reminderAccountId, uiState.isLoading) {
+          if (reminderAccountId != null && !uiState.isLoading) {
+            val account = uiState.accounts.firstOrNull { it.id == reminderAccountId }
+            val institution =
+              account?.let { item -> uiState.institutions.firstOrNull { it.id == item.institutionId } }
+            when (val destination = institution?.destination) {
+              is InstitutionDestination.Website -> openChromeBottomSheet(destination.url)
+              is InstitutionDestination.App -> launchApp(context, destination.packageName)
+              InstitutionDestination.None, null -> Unit
+            }
             pendingManualAccountId = null
           }
         }
@@ -125,7 +133,9 @@ class MainActivity : ComponentActivity() {
             onUpdateAccount = viewModel::updateAccount,
             onSetAccountHidden = viewModel::setAccountHidden,
             onRemoveOrganization = viewModel::removeOrganization,
-            onUpdateInstitutionConfiguration = viewModel::updateInstitutionConfiguration,
+            onRenameInstitution = viewModel::renameOrganization,
+            onUpdateInstitutionImage = viewModel::updateInstitutionImage,
+            onSetInstitutionDestination = viewModel::setInstitutionDestination,
             onSetupSync = viewModel::setupCrossDeviceSync,
             onPickLocalFolder = { folderPickerLauncher.launch(null) },
             onUnlinkLocalFolder = viewModel::disconnectLocalFolder,
@@ -142,22 +152,10 @@ class MainActivity : ComponentActivity() {
             },
             onClearLinkedApp = viewModel::clearLinkedApps,
             onLoadInstalledApps = { cb -> viewModel.loadInstalledApps(context, cb) },
-            onOpenManualBrowser = viewModel::openManualBrowser,
+            onOpenWebsite = { url -> openChromeBottomSheet(url) },
             onSaveAccountReminder = viewModel::updateAccountReminder,
             onImportExperianAccounts = viewModel::addExperianAccounts,
           )
-          manualBrowserRequest?.takeIf { !uiState.isLoading }?.let { request ->
-            key(request.accountId ?: "new_manual") {
-              val account = request.accountId?.let { id -> uiState.accounts.firstOrNull { it.id == id } }
-              val institution =
-                account?.let { item -> uiState.institutions.firstOrNull { it.id == item.institutionId } }
-              ManualBrowserScreen(
-                account = account,
-                institution = institution,
-                onClose = viewModel::closeManualBrowser,
-              )
-            }
-          }
         }
       }
     }

@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -14,14 +15,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
@@ -30,23 +29,20 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.example.data.manual.PaymentReminderSchedule
 import com.example.data.model.AccountCategory
@@ -58,7 +54,7 @@ import com.example.data.model.SyncProvider
 import com.example.data.model.formatCurrencyCents
 import com.example.reminders.PaymentReminders
 import com.example.ui.components.CategoryDropdownField
-import com.example.ui.components.InstitutionLogo
+import com.example.ui.components.EditableModalHeader
 import com.example.ui.components.ReminderScheduleRow
 import java.time.LocalDate
 
@@ -81,7 +77,11 @@ fun EditAccountSheet(
     reminderDate: LocalDate?,
     reminderFrequency: ReminderFrequency?,
   ) -> Unit = { _, _, _ -> },
-  onOpenWebsite: (String) -> Unit = {},
+  onUpdateInstitutionImage: (
+    institutionId: String,
+    newImageUri: Uri?,
+    clearUploadedImage: Boolean,
+  ) -> Unit = { _, _, _ -> },
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   val context = LocalContext.current
@@ -95,16 +95,33 @@ fun EditAccountSheet(
 
   val notificationPermission =
     rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-  var labelInput by remember(account.id) { mutableStateOf(account.accountLabel) }
+  var isEditingTitle by remember(account.id) { mutableStateOf(false) }
+  var labelFieldValue by remember(account.id) {
+    mutableStateOf(
+      TextFieldValue(
+        text = account.accountLabel,
+        selection = TextRange(account.accountLabel.length),
+      )
+    )
+  }
   var category by remember(account.id) { mutableStateOf(account.category) }
 
   val primaryTitle =
-    labelInput.trim().ifBlank { account.accountLabel.ifBlank { category.displayName } }
+    labelFieldValue.text.trim().ifBlank { account.accountLabel.ifBlank { category.displayName } }
+  val providerLabel =
+    when (account.provider) {
+      SyncProvider.PLAID -> "Plaid"
+      SyncProvider.SIMPLEFIN -> "SimpleFIN"
+      SyncProvider.EXPERIAN -> "Experian"
+      SyncProvider.MANUAL -> "Legacy manual"
+    }
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
     sheetState = sheetState,
     shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
   ) {
     Column(
       modifier =
@@ -115,106 +132,85 @@ fun EditAccountSheet(
           .padding(horizontal = 24.dp)
           .padding(bottom = 28.dp)
     ) {
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        InstitutionLogo(
-          institutionId = account.institutionId,
-          institutionName = institution.name,
-          size = 46.dp,
-          logoBase64 = institution.logoBase64,
-          logoUrl = institution.logoUrl,
-          logoAssetName = institution.logoAssetName,
-          linkedPackageName = linkedPackageName,
-        )
-        Spacer(modifier = Modifier.width(14.dp))
-        Column(modifier = Modifier.weight(1f)) {
-          Text(
-            text = primaryTitle,
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.testTag("edit_account_primary_title"),
-          )
-          val providerLabel =
-            when (account.provider) {
-              SyncProvider.PLAID -> "Plaid"
-              SyncProvider.SIMPLEFIN -> "SimpleFIN"
-              SyncProvider.EXPERIAN -> "Experian"
-              SyncProvider.MANUAL -> "Legacy manual"
-            }
-          Text(
-            text = "${institution.name} · $providerLabel",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.testTag("edit_account_secondary_institution"),
-          )
-        }
-        IconButton(
-          onClick = { onSetAccountHidden(account.id, !account.isHidden) },
-          modifier = Modifier.testTag("hide_account_button"),
-        ) {
-          Icon(
-            imageVector = if (account.isHidden) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-            contentDescription =
-              if (account.isHidden) "Show account in overview" else "Hide account from overview",
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
-      }
+      EditableModalHeader(
+        institutionId = account.institutionId,
+        institutionName = institution.name,
+        logoBase64 = institution.logoBase64,
+        logoUrl = institution.logoUrl,
+        logoAssetName = institution.logoAssetName,
+        linkedPackageName =
+          linkedPackageName?.takeIf { it.isNotBlank() }
+            ?: (institution.destination as? InstitutionDestination.App)?.packageName,
+        title = primaryTitle,
+        editPlaceholder = category.displayName,
+        subtitle = "$providerLabel · ${institution.name}",
+        isEditingTitle = isEditingTitle,
+        titleFieldValue = labelFieldValue,
+        onTitleFieldValueChange = { labelFieldValue = it },
+        onStartEditingTitle = {
+          labelFieldValue =
+            labelFieldValue.copy(selection = TextRange(labelFieldValue.text.length))
+          isEditingTitle = true
+        },
+        onCommitTitle = { isEditingTitle = false },
+        onPickImageUri = { uri -> onUpdateInstitutionImage(institution.id, uri, false) },
+        onClearCustomImage = { onUpdateInstitutionImage(institution.id, null, true) },
+        logoTestTag = "edit_account_logo_button",
+        titleTestTag = "edit_account_primary_title",
+        titleInputTestTag = "edit_label_input",
+        subtitleTestTag = "edit_account_secondary_institution",
+        trailingContent = {
+          IconButton(
+            onClick = { onSetAccountHidden(account.id, !account.isHidden) },
+            modifier = Modifier.testTag("hide_account_button"),
+          ) {
+            Icon(
+              imageVector =
+                if (account.isHidden) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+              contentDescription =
+                if (account.isHidden) "Show account in overview" else "Hide account from overview",
+              tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        },
+      )
 
-      Spacer(modifier = Modifier.height(16.dp))
-      Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier.fillMaxWidth().testTag("readonly_account_balance"),
+      Spacer(modifier = Modifier.height(20.dp))
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
       ) {
-        Row(
-          modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Text(
-            text = "Current balance",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-          Text(
-            text =
-              formatCurrencyCents(
-                cents = account.balanceCents,
-                currencyCode = account.currency,
-                showNegativeSign = category.isLiability,
-              ),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface,
-          )
-        }
+        OutlinedTextField(
+          value =
+            formatCurrencyCents(
+              cents = account.balanceCents,
+              currencyCode = account.currency,
+              showNegativeSign = category.isLiability,
+            ),
+          onValueChange = {},
+          readOnly = true,
+          enabled = false,
+          singleLine = true,
+          label = { Text("Balance") },
+          shape = RoundedCornerShape(16.dp),
+          colors =
+            OutlinedTextFieldDefaults.colors(
+              disabledTextColor = MaterialTheme.colorScheme.onSurface,
+              disabledBorderColor = MaterialTheme.colorScheme.outline,
+              disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            ),
+          modifier = Modifier.weight(1f).testTag("readonly_account_balance"),
+        )
+        CategoryDropdownField(
+          selected = category,
+          onSelected = { category = it },
+          modifier = Modifier.weight(1f).testTag("edit_category_selector"),
+        )
       }
-      Spacer(modifier = Modifier.height(10.dp))
-      OutlinedTextField(
-        value = labelInput,
-        onValueChange = { labelInput = it },
-        label = { Text("Account name") },
-        singleLine = true,
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier.fillMaxWidth().testTag("edit_label_input"),
-      )
-      Spacer(modifier = Modifier.height(10.dp))
-      CategoryDropdownField(
-        selected = category,
-        onSelected = { category = it },
-        modifier = Modifier.fillMaxWidth().testTag("edit_category_selector"),
-      )
 
-      Text(
-        text = "Reminder",
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.SemiBold,
-        color = MaterialTheme.colorScheme.primary,
-      )
+      Spacer(modifier = Modifier.height(10.dp))
+
       ReminderScheduleRow(
         selectedDate = reminderDate,
         selectedFrequency = reminderFrequency,
@@ -223,31 +219,14 @@ fun EditAccountSheet(
           reminderFrequency = frequency
           if (reminderDate == null) reminderDate = LocalDate.now()
         },
+        showHeader = false,
       )
-      Spacer(modifier = Modifier.height(18.dp))
 
-      if (institution.destination is InstitutionDestination.Website) {
-        Text(
-          text = "Institution website",
-          style = MaterialTheme.typography.titleMedium,
-          fontWeight = FontWeight.SemiBold,
-          color = MaterialTheme.colorScheme.primary,
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        OutlinedButton(
-          onClick = { onOpenWebsite(account.id) },
-          shape = RoundedCornerShape(18.dp),
-          modifier = Modifier.fillMaxWidth().testTag("manual_open_website"),
-        ) {
-          Icon(Icons.Rounded.Language, contentDescription = null, modifier = Modifier.size(18.dp))
-          Spacer(modifier = Modifier.width(8.dp))
-          Text("Open website")
-        }
-        Spacer(modifier = Modifier.height(18.dp))
-      }
+      Spacer(modifier = Modifier.height(20.dp))
 
       Button(
         onClick = {
+          isEditingTitle = false
           if (
             reminderDate != null &&
               Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -255,15 +234,15 @@ fun EditAccountSheet(
           ) {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
           }
+          onUpdate(account.id, institution.name, labelFieldValue.text, category)
           onSaveAccountReminder(
             account.id,
             reminderDate,
             if (reminderDate != null) reminderFrequency else null,
           )
-          onUpdate(account.id, institution.name, labelInput, category)
         },
         enabled = true,
-        shape = RoundedCornerShape(18.dp),
+        shape = CircleShape,
         modifier = Modifier.fillMaxWidth().height(52.dp).testTag("update_account_button"),
       ) {
         Text("Update")

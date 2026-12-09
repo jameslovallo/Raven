@@ -53,6 +53,7 @@ fun ReminderScheduleRow(
   onDateChange: (LocalDate?) -> Unit,
   onFrequencyChange: (ReminderFrequency) -> Unit,
   allowClearDate: Boolean = true,
+  showHeader: Boolean = true,
   modifier: Modifier = Modifier,
 ) {
   var showDatePicker by remember { mutableStateOf(false) }
@@ -104,12 +105,14 @@ fun ReminderScheduleRow(
   }
 
   Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-    Text(
-      text = "Sync reminder",
-      style = MaterialTheme.typography.titleSmall,
-      fontWeight = FontWeight.Medium,
-      color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+    if (showHeader) {
+      Text(
+        text = "Sync reminder",
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.Medium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
     Row(
       modifier = Modifier.fillMaxWidth(),
       horizontalArrangement = Arrangement.spacedBy(10.dp),

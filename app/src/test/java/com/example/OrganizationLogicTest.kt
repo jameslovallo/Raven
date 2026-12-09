@@ -218,4 +218,37 @@ class OrganizationLogicTest {
     assertEquals(listOf("beta"), removed.remainingInstitutions.map { it.id })
   }
 
+  @Test
+  fun `buildSettingsOrganizations tracks latest timestamp and formats M-d label`() {
+    val conn =
+      LinkedConnection(
+        id = "plaid_1",
+        provider = SyncProvider.PLAID,
+        institutionId = "chase",
+        credential = "tok",
+        lastSyncedEpochMs = 1_765_300_000_000L,
+      )
+    val accounts =
+      listOf(
+        AccountItem(
+          id = "a1",
+          institutionId = "chase",
+          category = AccountCategory.CHECKING,
+          balanceCents = 100L,
+          provider = SyncProvider.PLAID,
+          connectionId = "plaid_1",
+          updatedAtEpochMs = 1_765_200_000_000L,
+        )
+      )
+    val org =
+      OrganizationLogic.buildSettingsOrganizations(
+        accounts = accounts,
+        connections = listOf(conn),
+        institutions = listOf(InstitutionItem("chase", "Chase")),
+      ).single()
+
+    assertEquals(1_765_300_000_000L, org.lastUpdatedEpochMs)
+    val formatted = OrganizationLogic.formatOrganizationUpdatedDate(org.lastUpdatedEpochMs)
+    assertEquals(true, formatted != null && formatted.contains("/"))
+  }
 }

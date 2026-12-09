@@ -43,6 +43,7 @@ googleid = "1.1.1"
 documentfile = "1.0.1"
 snakeyaml = "2.3"
 workRuntime = "2.10.1"
+browser = "1.9.0"
 
 
 playServicesAuth = "21.3.0"
@@ -106,6 +107,7 @@ androidx-work-runtime-ktx = { group = "androidx.work", name = "work-runtime-ktx"
 snakeyaml = { group = "org.yaml", name = "snakeyaml", version.ref = "snakeyaml" }
 play-services-auth = { group = "com.google.android.gms", name = "play-services-auth", version.ref = "playServicesAuth" }
 plaid-link = { group = "com.plaid.link", name = "sdk-core", version.ref = "plaidLink" }
+androidx-browser = { group = "androidx.browser", name = "browser", version.ref = "browser" }
 
 
 [plugins]

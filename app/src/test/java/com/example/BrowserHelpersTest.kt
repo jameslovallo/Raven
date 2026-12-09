@@ -16,16 +16,20 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.model.ReminderFrequency
 import com.example.data.model.institutionIconUrl
 import com.example.ui.browser.ExperianImportScreen
 import com.example.ui.browser.SecureWebViewClient
+import com.example.ui.browser.buildChromeBottomSheetIntent
+import com.example.ui.browser.calculateBottomSheetHeightPx
 import com.example.ui.browser.createSecureWebView
 import com.example.ui.browser.extractSimpleFinSetupToken
 import com.example.ui.browser.isAllowedNavigationUrl
 import com.example.ui.browser.isAllowedWebUrl
 import com.example.ui.browser.normalizeTypedUrl
+import com.example.ui.browser.openUrlInChromeBottomSheet
 import com.example.ui.components.ReminderScheduleRow
 import com.example.ui.screens.AddAccountSheet
 import com.example.ui.theme.RavenTheme
@@ -89,6 +93,33 @@ class BrowserHelpersTest {
     assertFalse(webView.settings.supportMultipleWindows())
 
     webView.destroy()
+  }
+
+  @Test
+  fun `chrome bottom sheet configures adjustable partial custom tab height and rejects non-web urls`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val sheetHeight = calculateBottomSheetHeightPx(windowHeightPx = 2000)
+    assertEquals(1700, sheetHeight)
+
+    val customTabsIntent =
+      buildChromeBottomSheetIntent(
+        context = context,
+        sheetHeightPx = sheetHeight,
+        toolbarColorArgb = android.graphics.Color.BLACK,
+        isDarkTheme = true,
+      )
+    assertEquals(
+      1700,
+      customTabsIntent.intent.getIntExtra(CustomTabsIntent.EXTRA_INITIAL_ACTIVITY_HEIGHT_PX, 0),
+    )
+    assertEquals(
+      CustomTabsIntent.ACTIVITY_HEIGHT_ADJUSTABLE,
+      customTabsIntent.intent.getIntExtra(
+        CustomTabsIntent.EXTRA_ACTIVITY_HEIGHT_RESIZE_BEHAVIOR,
+        CustomTabsIntent.ACTIVITY_HEIGHT_DEFAULT,
+      ),
+    )
+    assertFalse(openUrlInChromeBottomSheet(context, "javascript:alert(1)"))
   }
 
   @Test

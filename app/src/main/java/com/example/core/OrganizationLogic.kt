@@ -6,6 +6,9 @@ import com.example.data.model.InstitutionItem
 import com.example.data.model.LinkedConnection
 import com.example.data.model.SyncProvider
 import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
 
@@ -20,6 +23,7 @@ data class SettingsOrganization(
   val logoAssetName: String? = null,
   val destination: InstitutionDestination = InstitutionDestination.None,
   val accountIds: List<String>,
+  val lastUpdatedEpochMs: Long? = null,
 )
 
 data class OrganizationRemovalResult(
@@ -58,6 +62,10 @@ object OrganizationLogic {
           val first = orgAccounts.first()
           val institution = institutionById[key]
           val conn = first.connectionId?.let { connectionById[it] }
+          val lastUpdatedEpochMs =
+            (orgAccounts.mapNotNull { it.updatedAtEpochMs.takeIf { ts -> ts > 0L } } +
+                listOfNotNull(conn?.lastSyncedEpochMs?.takeIf { it > 0L }))
+              .maxOrNull()
           SettingsOrganization(
             key = "institution:$key",
             connectionId = first.connectionId,
@@ -69,6 +77,7 @@ object OrganizationLogic {
             logoAssetName = institution?.logoAssetName,
             destination = institution?.destination ?: InstitutionDestination.None,
             accountIds = orgAccounts.map { it.id },
+            lastUpdatedEpochMs = lastUpdatedEpochMs,
           )
         }
 
@@ -186,5 +195,11 @@ object OrganizationLogic {
     if (epochMs == null || epochMs <= 0L) return "Never"
     if (nowMs - epochMs < 60_000L) return "Just now"
     return SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()).format(Date(epochMs))
+  }
+
+  fun formatOrganizationUpdatedDate(epochMs: Long?): String? {
+    if (epochMs == null || epochMs <= 0L) return null
+    val localDate = Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()).toLocalDate()
+    return localDate.format(DateTimeFormatter.ofPattern("M/d", Locale.getDefault()))
   }
 }

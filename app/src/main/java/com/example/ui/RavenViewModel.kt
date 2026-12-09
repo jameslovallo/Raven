@@ -31,6 +31,7 @@ import com.example.data.repository.RavenRepository
 import com.example.data.sync.GoogleDriveAppDataSyncManager
 import com.example.data.sync.PlaidProductFocus
 import com.example.reminders.PaymentReminders
+import com.example.ui.browser.openUrlInChromeBottomSheet
 import com.example.ui.components.AppInfo
 import com.example.ui.components.getInstalledLauncherApps
 import com.example.ui.components.inferAppForInstitution
@@ -71,9 +72,6 @@ data class RavenUiState(
   val linkedApps: Map<String, String> = emptyMap(),
 )
 
-/** Request to open an institution website in the in-app browser. */
-data class ManualBrowserRequest(val accountId: String?)
-
 class RavenViewModel(application: Application) : AndroidViewModel(application) {
 
   private val repository = RavenRepository(application.applicationContext)
@@ -92,9 +90,6 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
   private val plaidLinkTokenFlow = MutableStateFlow<String?>(null)
   private val passphraseHintFlow = MutableStateFlow("")
   private val selectedSectionFlow = MutableStateFlow(DashboardSection.BANKING)
-  private val manualBrowserFlow = MutableStateFlow<ManualBrowserRequest?>(null)
-
-  val manualBrowserRequest: StateFlow<ManualBrowserRequest?> = manualBrowserFlow
 
   private var pendingDriveAction: PendingDriveAction = PendingDriveAction.CONNECT_ONLY
   private var pendingDrivePassphrase: String = ""
@@ -219,14 +214,6 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
     plaidLinkTokenFlow.value = null
   }
 
-  fun openManualBrowser(accountId: String?) {
-    manualBrowserFlow.value = ManualBrowserRequest(accountId)
-  }
-
-  fun closeManualBrowser() {
-    manualBrowserFlow.value = null
-  }
-
   fun handleInstitutionClick(
     context: Context,
     accountIds: List<String>,
@@ -252,7 +239,11 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
             if (launchApp(context, inferred)) return@launch
           }
         }
-        is InstitutionDestination.Website -> openManualBrowser(accountIds.firstOrNull())
+        is InstitutionDestination.Website -> {
+          if (openUrlInChromeBottomSheet(context, destination.url)) return@launch
+          errorFlow.value = "Unable to open website in Chrome"
+          return@launch
+        }
       }
       onShowAppPicker(withContext(Dispatchers.Default) { getInstalledLauncherApps(context) })
     }
@@ -288,12 +279,55 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
     institutionId: String,
     destination: InstitutionDestination,
   ) {
-    val updated =
-      institutionsFlow.value.map { institution ->
-        if (institution.id == institutionId) institution.copy(destination = destination) else institution
+    accountWriteMutex.withLock {
+      val updated =
+        institutionsFlow.value.map { institution ->
+          if (institution.id == institutionId) institution.copy(destination = destination) else institution
+        }
+      institutionsFlow.value = updated
+      repository.savePayload(accountsFlow.value, connectionsFlow.value, updated)
+    }
+  }
+
+  fun setInstitutionDestination(
+    institutionId: String,
+    destination: InstitutionDestination,
+  ) {
+    viewModelScope.launch {
+      saveInstitutionDestination(institutionId, destination)
+    }
+  }
+
+  fun updateInstitutionImage(
+    institutionId: String,
+    newImageUri: Uri?,
+    clearUploadedImage: Boolean,
+  ) {
+    if (newImageUri == null && !clearUploadedImage) return
+    viewModelScope.launch {
+      accountWriteMutex.withLock {
+        val assetSaveResult = newImageUri?.let { uri -> repository.savePickedAsset(uri) }
+        val uploadedAsset = assetSaveResult?.getOrNull()
+        if (newImageUri != null && uploadedAsset == null) {
+          statusFlow.value =
+            assetSaveResult?.exceptionOrNull()?.message ?: "Unable to save institution image"
+          return@withLock
+        }
+        val nextAsset = if (clearUploadedImage) null else uploadedAsset
+        val updatedInstitutions =
+          institutionsFlow.value.map { institution ->
+            if (institution.id == institutionId) {
+              institution.copy(logoAssetName = nextAsset)
+            } else {
+              institution
+            }
+          }
+        institutionsFlow.value = updatedInstitutions
+        repository.savePayload(accountsFlow.value, connectionsFlow.value, updatedInstitutions)
+        statusFlow.value =
+          if (clearUploadedImage) "Removed custom image" else "Updated institution image"
       }
-    institutionsFlow.value = updated
-    repository.savePayload(accountsFlow.value, connectionsFlow.value, updated)
+    }
   }
 
 
@@ -406,21 +440,23 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
     val trimmed = newInstitutionName.trim()
     if (trimmed.isEmpty()) return
     viewModelScope.launch {
-      val result =
-        OrganizationLogic.renameOrganization(
-          accounts = accountsFlow.value,
-          connections = connectionsFlow.value,
-          institutions = institutionsFlow.value,
-          connectionId = connectionId,
-          institutionId = institutionId,
-          oldInstitutionName = oldInstitutionName,
-          newInstitutionName = trimmed,
-        )
-      accountsFlow.value = result.updatedAccounts
-      connectionsFlow.value = result.updatedConnections
-      institutionsFlow.value = result.updatedInstitutions
-      repository.savePayload(result.updatedAccounts, result.updatedConnections, result.updatedInstitutions)
-      statusFlow.value = "Renamed to $trimmed"
+      accountWriteMutex.withLock {
+        val result =
+          OrganizationLogic.renameOrganization(
+            accounts = accountsFlow.value,
+            connections = connectionsFlow.value,
+            institutions = institutionsFlow.value,
+            connectionId = connectionId,
+            institutionId = institutionId,
+            oldInstitutionName = oldInstitutionName,
+            newInstitutionName = trimmed,
+          )
+        accountsFlow.value = result.updatedAccounts
+        connectionsFlow.value = result.updatedConnections
+        institutionsFlow.value = result.updatedInstitutions
+        repository.savePayload(result.updatedAccounts, result.updatedConnections, result.updatedInstitutions)
+        statusFlow.value = "Renamed to $trimmed"
+      }
     }
   }
 
