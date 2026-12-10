@@ -4,8 +4,14 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path
-        android:fillColor="@color/ic_launcher_raven_ink"
-        android:fillType="evenOdd"
-        android:pathData="M55,30 C60,29 64,31 67,33 L79,36.5 C80,37 80,38 78.5,38.5 L68.5,40 C69.5,46 68.5,53.5 64,60 C60.5,65 55.5,68.5 50.5,71 L37,81.5 L33,80 L39.5,70.5 L30.5,73.5 L29,70.5 L40.5,61 C41.5,51.5 44.5,41.5 49.5,34 C51.2,31.5 53,30.3 55,30 Z M61.8,33.5 A1.6,1.6 0 1,0 61.8,36.7 A1.6,1.6 0 1,0 61.8,33.5 Z" />
+    <group
+        android:scaleX="0.8"
+        android:scaleY="0.8"
+        android:translateX="10.8"
+        android:translateY="10.8">
+        <path
+            android:fillColor="@color/ic_launcher_raven_ink"
+            android:fillType="evenOdd"
+            android:pathData="M55,30 C60,29 64,31 67,33 L79,36.5 C80,37 80,38 78.5,38.5 L68.5,40 C69.5,46 68.5,53.5 64,60 C60.5,65 55.5,68.5 50.5,71 L37,81.5 L33,80 L39.5,70.5 L30.5,73.5 L29,70.5 L40.5,61 C41.5,51.5 44.5,41.5 49.5,34 C51.2,31.5 53,30.3 55,30 Z M61.8,33.5 A1.6,1.6 0 1,0 61.8,36.7 A1.6,1.6 0 1,0 61.8,33.5 Z" />
+    </group>
 </vector>
