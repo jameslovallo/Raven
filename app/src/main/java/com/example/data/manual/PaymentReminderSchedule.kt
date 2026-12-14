@@ -35,6 +35,57 @@ object PaymentReminderSchedule {
   }
 
   /**
+   * The most recent reminder date on or before [today], or null if the anchor date is still in
+   * the future.
+   */
+  fun latestDueReminderDate(
+    anchorDate: LocalDate,
+    frequency: ReminderFrequency,
+    today: LocalDate,
+  ): LocalDate? {
+    if (anchorDate.isAfter(today)) return null
+    return when (frequency) {
+      ReminderFrequency.DAILY -> today
+      ReminderFrequency.WEEKLY -> {
+        val weeksElapsed = ChronoUnit.DAYS.between(anchorDate, today) / 7L
+        anchorDate.plusWeeks(weeksElapsed)
+      }
+      ReminderFrequency.MONTHLY -> {
+        val anchorMonth = YearMonth.from(anchorDate)
+        val todayMonth = YearMonth.from(today)
+        val monthsElapsed = ChronoUnit.MONTHS.between(anchorMonth, todayMonth).coerceAtLeast(0L)
+        val targetMonth = anchorMonth.plusMonths(monthsElapsed)
+        val day = anchorDate.dayOfMonth.coerceAtMost(targetMonth.lengthOfMonth())
+        val candidate = targetMonth.atDay(day)
+        if (!candidate.isAfter(today)) {
+          candidate
+        } else {
+          val previousMonth = anchorMonth.plusMonths((monthsElapsed - 1L).coerceAtLeast(0L))
+          val previousDay = anchorDate.dayOfMonth.coerceAtMost(previousMonth.lengthOfMonth())
+          previousMonth.atDay(previousDay)
+        }
+      }
+    }
+  }
+
+  /**
+   * Returns true when the account has a due reminder on or before [today] and its last updated
+   * date falls strictly before that reminder date.
+   */
+  fun isAccountStale(
+    account: AccountItem,
+    today: LocalDate = LocalDate.now(ZoneId.systemDefault()),
+    zoneId: ZoneId = ZoneId.systemDefault(),
+  ): Boolean {
+    val schedule = resolveSchedule(account, today) ?: return false
+    val dueDate = latestDueReminderDate(schedule.anchorDate, schedule.frequency, today) ?: return false
+    if (account.updatedAtEpochMs <= 0L) return true
+    val lastUpdatedDate =
+      java.time.Instant.ofEpochMilli(account.updatedAtEpochMs).atZone(zoneId).toLocalDate()
+    return lastUpdatedDate.isBefore(dueDate)
+  }
+
+  /**
    * The next reminder strictly after [now] for [anchorDate] repeating on [frequency] at [time].
    */
   fun nextReminder(

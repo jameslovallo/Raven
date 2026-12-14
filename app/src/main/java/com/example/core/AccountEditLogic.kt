@@ -78,7 +78,6 @@ object AccountEditLogic {
         item.copy(
           accountLabel = accountLabel.trim(),
           category = category,
-          updatedAtEpochMs = nowEpochMs,
         )
       } else {
         item

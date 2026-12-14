@@ -24,6 +24,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -76,6 +77,7 @@ fun EditAccountSheet(
     newImageUri: Uri?,
     clearUploadedImage: Boolean,
   ) -> Unit = { _, _, _ -> },
+  onSync: (SyncProvider) -> Unit = {},
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   val context = LocalContext.current
@@ -161,13 +163,15 @@ fun EditAccountSheet(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
       ) {
+        val isStale = remember(account) { PaymentReminderSchedule.isAccountStale(account) }
+        val formattedBalance =
+          formatCurrencyCents(
+            cents = account.balanceCents,
+            currencyCode = account.currency,
+            showNegativeSign = category.isLiability,
+          )
         OutlinedTextField(
-          value =
-            formatCurrencyCents(
-              cents = account.balanceCents,
-              currencyCode = account.currency,
-              showNegativeSign = category.isLiability,
-            ),
+          value = if (isStale) "${formattedBalance}?" else formattedBalance,
           onValueChange = {},
           readOnly = true,
           enabled = false,
@@ -176,7 +180,9 @@ fun EditAccountSheet(
           shape = RoundedCornerShape(16.dp),
           colors =
             OutlinedTextFieldDefaults.colors(
-              disabledTextColor = MaterialTheme.colorScheme.onSurface,
+              disabledTextColor =
+                if (isStale) MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.onSurface,
               disabledBorderColor = MaterialTheme.colorScheme.outline,
               disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
             ),
@@ -204,28 +210,45 @@ fun EditAccountSheet(
 
       Spacer(modifier = Modifier.height(20.dp))
 
-      Button(
-        onClick = {
-          isEditingTitle = false
-          if (
-            reminderDate != null &&
-              Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-              !PaymentReminders.canPostNotifications(context)
-          ) {
-            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-          }
-          onUpdate(account.id, institution.name, labelFieldValue.text, category)
-          onSaveAccountReminder(
-            account.id,
-            reminderDate,
-            if (reminderDate != null) reminderFrequency else null,
-          )
-        },
-        enabled = true,
-        shape = CircleShape,
-        modifier = Modifier.fillMaxWidth().height(52.dp).testTag("update_account_button"),
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
       ) {
-        Text("Update")
+        Button(
+          onClick = {
+            isEditingTitle = false
+            if (
+              reminderDate != null &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                !PaymentReminders.canPostNotifications(context)
+            ) {
+              notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            onUpdate(account.id, institution.name, labelFieldValue.text, category)
+            onSaveAccountReminder(
+              account.id,
+              reminderDate,
+              if (reminderDate != null) reminderFrequency else null,
+            )
+          },
+          enabled = true,
+          shape = CircleShape,
+          modifier = Modifier.weight(1f).height(52.dp).testTag("update_account_button"),
+        ) {
+          Text("Save")
+        }
+        if (account.provider != SyncProvider.MANUAL) {
+          OutlinedButton(
+            onClick = {
+              isEditingTitle = false
+              onSync(account.provider)
+            },
+            shape = CircleShape,
+            modifier = Modifier.weight(0.62f).height(52.dp).testTag("sync_account_button"),
+          ) {
+            Text("Sync")
+          }
+        }
       }
     }
   }

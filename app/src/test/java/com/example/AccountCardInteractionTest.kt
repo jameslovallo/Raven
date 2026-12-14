@@ -68,8 +68,22 @@ class AccountCardInteractionTest {
       )
     val chase = InstitutionItem(id = "chase", name = "Chase")
 
+    val staleAccount =
+      AccountItem(
+        id = "stale_experian",
+        institutionId = "chase",
+        accountLabel = "Freedom",
+        category = AccountCategory.CREDIT_CARDS,
+        balanceCents = 987600L,
+        updatedAtEpochMs = 1L,
+        provider = SyncProvider.EXPERIAN,
+        reminderAnchorDate = LocalDate.now().minusDays(2).toString(),
+        reminderFrequency = ReminderFrequency.MONTHLY,
+      )
+
     var editingInstitutionName: String? = null
     var editingAccount by mutableStateOf<AccountItem?>(null)
+    var syncedProvider: SyncProvider? = null
 
     composeTestRule.setContent {
       RavenTheme {
@@ -81,7 +95,7 @@ class AccountCardInteractionTest {
             onEditInstitution = { editingInstitutionName = it.name },
           )
           InstitutionAccountsCard(
-            accounts = listOf(syncedAccount),
+            accounts = listOf(syncedAccount, staleAccount),
             institution = chase,
             onAccountClick = { editingAccount = it },
             onEditInstitution = { editingInstitutionName = it.name },
@@ -94,6 +108,10 @@ class AccountCardInteractionTest {
             institution = if (selected.institutionId == "aidvantage") aidvantage else chase,
             onDismiss = { editingAccount = null },
             onUpdate = { _, _, _, _ -> editingAccount = null },
+            onSync = { provider ->
+              syncedProvider = provider
+              editingAccount = null
+            },
           )
         }
       }
@@ -108,6 +126,7 @@ class AccountCardInteractionTest {
     composeTestRule.onNodeWithText("Chase").assertIsDisplayed()
     composeTestRule.onNodeWithText("Total Checking").assertIsDisplayed()
     composeTestRule.onNodeWithText("$5,432.10").assertIsDisplayed()
+    composeTestRule.onNodeWithText("-$9,876.00?").assertIsDisplayed()
 
     // Tapping anywhere in an institution's row (logo, title, or header) opens its modal view.
     composeTestRule
@@ -141,9 +160,12 @@ class AccountCardInteractionTest {
     composeTestRule.onNodeWithTag("edit_label_input").assertIsDisplayed()
     composeTestRule.onNodeWithTag("edit_category_selector").assertIsDisplayed()
     composeTestRule.onNodeWithTag("reminder_date_button").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Updates").assertIsDisplayed()
     composeTestRule.onNodeWithTag("reminder_frequency_selector").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("update_account_button").assertTextContains("Save")
+    composeTestRule.onNodeWithTag("sync_account_button").assertDoesNotExist()
 
-    // Dismiss sheet and verify synced account balance row also opens EditAccountSheet
+    // Dismiss sheet and verify synced account balance row also opens EditAccountSheet with Sync button
     editingAccount = null
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("account_row_${syncedAccount.id}").performClick()
@@ -154,6 +176,13 @@ class AccountCardInteractionTest {
     composeTestRule.onNodeWithTag("edit_category_selector").assertIsDisplayed()
     composeTestRule.onNodeWithTag("reminder_date_button").assertIsDisplayed()
     composeTestRule.onNodeWithTag("reminder_frequency_selector").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("update_account_button").assertTextContains("Save")
+    composeTestRule
+      .onNodeWithTag("sync_account_button")
+      .assertTextContains("Sync")
+      .performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(SyncProvider.PLAID, syncedProvider)
   }
 
   @Test

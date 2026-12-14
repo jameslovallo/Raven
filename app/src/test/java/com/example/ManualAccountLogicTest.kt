@@ -157,6 +157,113 @@ class ManualAccountLogicTest {
     assertEquals(resolvedModern, PaymentReminderSchedule.resolveSchedule(synced, today))
   }
 
+  @Test
+  fun `isAccountStale flags accounts last updated before their due reminder`() {
+    val today = LocalDate.of(2026, 12, 14)
+    val dec9Ms = at(2026, 12, 9, 12).toInstant().toEpochMilli()
+    val nov29Ms = at(2026, 11, 29, 12).toInstant().toEpochMilli()
+    val nov30Ms = at(2026, 11, 30, 8).toInstant().toEpochMilli()
+
+    val base =
+      AccountItem(
+        id = "a1",
+        institutionId = "aidvantage",
+        category = AccountCategory.LOANS_MORTGAGE,
+        balanceCents = 50_000L,
+        updatedAtEpochMs = dec9Ms,
+        provider = SyncProvider.EXPERIAN,
+      )
+
+    // No reminder -> never stale
+    assertFalse(PaymentReminderSchedule.isAccountStale(base, today = today, zoneId = zone))
+
+    // Future anchor -> not yet due -> fresh
+    val futureAnchor =
+      base.copy(
+        reminderAnchorDate = "2026-12-20",
+        reminderFrequency = ReminderFrequency.MONTHLY,
+      )
+    assertFalse(PaymentReminderSchedule.isAccountStale(futureAnchor, today = today, zoneId = zone))
+
+    // Monthly Nov 30 anchor on Dec 14 -> due date is Nov 30; updated Dec 9 is fresh, Nov 29 is stale, Nov 30 is fresh
+    val monthlyNov30 =
+      base.copy(
+        reminderAnchorDate = "2026-11-30",
+        reminderFrequency = ReminderFrequency.MONTHLY,
+      )
+    assertFalse(PaymentReminderSchedule.isAccountStale(monthlyNov30, today = today, zoneId = zone))
+    assertTrue(
+      PaymentReminderSchedule.isAccountStale(
+        monthlyNov30.copy(updatedAtEpochMs = nov29Ms),
+        today = today,
+        zoneId = zone,
+      )
+    )
+    assertFalse(
+      PaymentReminderSchedule.isAccountStale(
+        monthlyNov30.copy(updatedAtEpochMs = nov30Ms),
+        today = today,
+        zoneId = zone,
+      )
+    )
+
+    // Once Dec 30 arrives, updated Dec 9 becomes stale against the Dec 30 occurrence
+    assertTrue(
+      PaymentReminderSchedule.isAccountStale(
+        monthlyNov30,
+        today = LocalDate.of(2026, 12, 30),
+        zoneId = zone,
+      )
+    )
+
+    // Weekly and daily schedules resolve the most recent due date on or before today
+    val weeklyDec1 =
+      base.copy(
+        reminderAnchorDate = "2026-12-01",
+        reminderFrequency = ReminderFrequency.WEEKLY,
+        updatedAtEpochMs = at(2026, 12, 7, 15).toInstant().toEpochMilli(),
+      )
+    assertEquals(
+      LocalDate.of(2026, 12, 8),
+      PaymentReminderSchedule.latestDueReminderDate(
+        LocalDate.of(2026, 12, 1),
+        ReminderFrequency.WEEKLY,
+        today,
+      ),
+    )
+    assertTrue(PaymentReminderSchedule.isAccountStale(weeklyDec1, today = today, zoneId = zone))
+
+    val dailyDec10 =
+      base.copy(
+        reminderAnchorDate = "2026-12-10",
+        reminderFrequency = ReminderFrequency.DAILY,
+        updatedAtEpochMs = dec9Ms,
+      )
+    assertTrue(PaymentReminderSchedule.isAccountStale(dailyDec10, today = today, zoneId = zone))
+
+    // Month-end clamping: Jan 31 -> Feb 28 in non-leap year 2027
+    assertEquals(
+      LocalDate.of(2027, 2, 28),
+      PaymentReminderSchedule.latestDueReminderDate(
+        LocalDate.of(2027, 1, 31),
+        ReminderFrequency.MONTHLY,
+        LocalDate.of(2027, 3, 15),
+      ),
+    )
+
+    // Renaming/recategorizing preserves updatedAtEpochMs so stale status is not cleared
+    val edited =
+      AccountEditLogic.updateAccountDetails(
+        accounts = listOf(monthlyNov30.copy(updatedAtEpochMs = nov29Ms)),
+        accountId = "a1",
+        accountLabel = "Student Loan",
+        category = AccountCategory.LOANS_MORTGAGE,
+        nowEpochMs = dec9Ms,
+      ).single()
+    assertEquals(nov29Ms, edited.updatedAtEpochMs)
+    assertTrue(PaymentReminderSchedule.isAccountStale(edited, today = today, zoneId = zone))
+  }
+
   // --- Storage ---
 
   @Test

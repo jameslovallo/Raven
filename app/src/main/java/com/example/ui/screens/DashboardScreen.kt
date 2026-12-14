@@ -174,6 +174,17 @@ fun DashboardScreen(
   val editingAccount = editingAccountId?.let { id -> uiState.accounts.firstOrNull { it.id == id } }
   val editingInstitution =
     editingInstitutionId?.let { id -> activeOrganizations.firstOrNull { it.institutionId == id } }
+  val openProviderFlow: (SyncProvider) -> Unit = { provider ->
+    when (provider) {
+      SyncProvider.PLAID -> onLaunchPlaidLink(PlaidProductFocus.ALL)
+      SyncProvider.EXPERIAN -> showExperianImport = true
+      SyncProvider.SIMPLEFIN -> {
+        startAddSheetOnSimpleFin = true
+        showAddSheet = true
+      }
+      SyncProvider.MANUAL -> Unit
+    }
+  }
 
   val currentSelectedSection by rememberUpdatedState(uiState.selectedSection)
 
@@ -407,6 +418,10 @@ fun DashboardScreen(
       },
       onSaveAccountReminder = onSaveAccountReminder,
       onUpdateInstitutionImage = onUpdateInstitutionImage,
+      onSync = { provider ->
+        editingAccountId = null
+        openProviderFlow(provider)
+      },
     )
   }
 
@@ -444,15 +459,7 @@ fun DashboardScreen(
       onDisconnectDrive = onDisconnectDrive,
       onOpenProviderFlow = { provider ->
         showSettingsSheet = false
-        when (provider) {
-          SyncProvider.PLAID -> onLaunchPlaidLink(PlaidProductFocus.ALL)
-          SyncProvider.EXPERIAN -> showExperianImport = true
-          SyncProvider.SIMPLEFIN -> {
-            startAddSheetOnSimpleFin = true
-            showAddSheet = true
-          }
-          SyncProvider.MANUAL -> Unit
-        }
+        openProviderFlow(provider)
       },
     )
   }

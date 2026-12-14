@@ -124,7 +124,7 @@ fun ReminderScheduleRow(
           onValueChange = {},
           readOnly = true,
           singleLine = true,
-          label = { Text("Date") },
+          label = { Text("Updates") },
           trailingIcon = {
             Icon(
               imageVector = Icons.Rounded.CalendarToday,

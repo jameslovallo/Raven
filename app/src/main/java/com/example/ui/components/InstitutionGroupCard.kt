@@ -40,6 +40,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.core.OrganizationLogic
+import com.example.data.manual.PaymentReminderSchedule
 import com.example.data.model.AccountItem
 import com.example.data.model.CategoryGroup
 import com.example.data.model.DashboardSection
@@ -177,16 +178,20 @@ fun InstitutionAccountsCard(
             modifier = Modifier.weight(1f),
           )
           Spacer(modifier = Modifier.width(12.dp))
+          val isStale = PaymentReminderSchedule.isAccountStale(account)
+          val formattedBalance =
+            formatCurrencyCents(
+              cents = account.balanceCents,
+              currencyCode = account.currency,
+              showNegativeSign = account.category.isLiability,
+            )
           Text(
-            text =
-              formatCurrencyCents(
-                cents = account.balanceCents,
-                currencyCode = account.currency,
-                showNegativeSign = account.category.isLiability,
-              ),
+            text = if (isStale) "${formattedBalance}?" else formattedBalance,
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color =
+              if (isStale) MaterialTheme.colorScheme.error
+              else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.testTag("account_balance_${account.id}"),
           )
         }
