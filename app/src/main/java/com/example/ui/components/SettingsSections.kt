@@ -59,8 +59,9 @@ fun InstitutionsSection(
   val organizationsByProvider = organizations.groupBy { it.provider }
   val providerSections = buildList {
     add(SyncProvider.PLAID)
-    add(SyncProvider.EXPERIAN)
     add(SyncProvider.SIMPLEFIN)
+    add(SyncProvider.EXPERIAN)
+    add(SyncProvider.CUSTOM)
     if (!organizationsByProvider[SyncProvider.MANUAL].isNullOrEmpty()) {
       add(SyncProvider.MANUAL)
     }
@@ -78,8 +79,9 @@ fun InstitutionsSection(
       val providerTitle =
         when (provider) {
           SyncProvider.PLAID -> "Plaid"
-          SyncProvider.EXPERIAN -> "Experian"
           SyncProvider.SIMPLEFIN -> "SimpleFIN"
+          SyncProvider.EXPERIAN -> "Experian"
+          SyncProvider.CUSTOM -> "Custom"
           SyncProvider.MANUAL -> "Legacy manual"
         }
       val providerOrgs = organizationsByProvider[provider].orEmpty()

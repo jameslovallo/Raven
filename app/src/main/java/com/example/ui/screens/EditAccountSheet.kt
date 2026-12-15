@@ -78,6 +78,7 @@ fun EditAccountSheet(
     clearUploadedImage: Boolean,
   ) -> Unit = { _, _, _ -> },
   onSync: (SyncProvider) -> Unit = {},
+  onSyncAccount: (AccountItem) -> Unit = {},
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   val context = LocalContext.current
@@ -109,6 +110,7 @@ fun EditAccountSheet(
       SyncProvider.PLAID -> "Plaid"
       SyncProvider.SIMPLEFIN -> "SimpleFIN"
       SyncProvider.EXPERIAN -> "Experian"
+      SyncProvider.CUSTOM -> "Custom"
       SyncProvider.MANUAL -> "Legacy manual"
     }
 
@@ -242,6 +244,7 @@ fun EditAccountSheet(
             onClick = {
               isEditingTitle = false
               onSync(account.provider)
+              onSyncAccount(account)
             },
             shape = CircleShape,
             modifier = Modifier.weight(0.62f).height(52.dp).testTag("sync_account_button"),

@@ -155,6 +155,7 @@ class MainActivity : ComponentActivity() {
             onOpenWebsite = { url -> openChromeBottomSheet(url) },
             onSaveAccountReminder = viewModel::updateAccountReminder,
             onImportExperianAccounts = viewModel::addExperianAccounts,
+            onSaveCustomAccounts = viewModel::saveCustomScrapedAccounts,
           )
         }
       }

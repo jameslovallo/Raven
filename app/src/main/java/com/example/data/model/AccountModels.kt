@@ -22,6 +22,7 @@ enum class SyncProvider {
   PLAID,
   SIMPLEFIN,
   EXPERIAN,
+  CUSTOM,
 }
 
 enum class ReminderFrequency(val displayName: String) {
@@ -80,6 +81,18 @@ data class ProviderAccountRecord(
   val institution: InstitutionItem,
 )
 
+data class ScrapedFieldSpec(
+  val pageUrl: String,
+  val selector: String,
+  val lastValueText: String? = null,
+)
+
+data class CustomScrapeMetadata(
+  val label: ScrapedFieldSpec? = null,
+  val balance: ScrapedFieldSpec? = null,
+  val dueDate: ScrapedFieldSpec? = null,
+)
+
 data class AccountItem(
   val id: String = UUID.randomUUID().toString(),
   val institutionId: String,
@@ -101,6 +114,8 @@ data class AccountItem(
   val reminderAnchorDate: String? = null,
   /** Cadence (Daily, Weekly, Monthly) for balance review reminders. */
   val reminderFrequency: ReminderFrequency? = null,
+  /** Per-field website scraping selectors and source page URLs for custom-scraped accounts. */
+  val customScrape: CustomScrapeMetadata? = null,
 )
 
 fun customInstitutionId(institutionName: String): String {

@@ -75,9 +75,11 @@ import com.example.data.model.InstitutionDestination
 import com.example.data.model.ReminderFrequency
 import com.example.data.model.SyncProvider
 import com.example.data.model.formatCurrencyCents
+import com.example.data.manual.CustomAccountDraft
 import com.example.data.manual.ExperianAccountDraft
 import com.example.data.sync.PlaidProductFocus
 import com.example.ui.RavenUiState
+import com.example.ui.browser.CustomScrapeScreen
 import com.example.ui.browser.ExperianImportScreen
 import com.example.ui.components.AccountTypeSummaryGrid
 import com.example.ui.components.AppInfo
@@ -143,6 +145,13 @@ fun DashboardScreen(
     reminderFrequency: ReminderFrequency?,
   ) -> Unit,
   onImportExperianAccounts: (accounts: List<ExperianAccountDraft>) -> Unit = { _ -> },
+  onSaveCustomAccounts: (
+    institutionIdOverride: String?,
+    institutionName: String,
+    websiteUrl: String,
+    logoUri: Uri?,
+    drafts: List<CustomAccountDraft>,
+  ) -> Unit = { _, _, _, _, _ -> },
 ) {
   val context = LocalContext.current
   val snackbarHostState = remember { SnackbarHostState() }
@@ -154,6 +163,8 @@ fun DashboardScreen(
   var showAddSheet by remember { mutableStateOf(false) }
   var startAddSheetOnSimpleFin by remember { mutableStateOf(false) }
   var showExperianImport by remember { mutableStateOf(false) }
+  var showCustomSetupSheet by remember { mutableStateOf(false) }
+  var customScrapeSession by remember { mutableStateOf<Pair<CustomInstitutionConfig, AccountItem?>?>(null) }
   var showSettingsSheet by remember { mutableStateOf(false) }
   var editingAccountId by remember { mutableStateOf<String?>(null) }
   var editingInstitutionId by remember { mutableStateOf<String?>(null) }
@@ -182,6 +193,7 @@ fun DashboardScreen(
         startAddSheetOnSimpleFin = true
         showAddSheet = true
       }
+      SyncProvider.CUSTOM -> showCustomSetupSheet = true
       SyncProvider.MANUAL -> Unit
     }
   }
@@ -384,6 +396,21 @@ fun DashboardScreen(
         startAddSheetOnSimpleFin = false
         showExperianImport = true
       },
+      onStartCustomSetup = {
+        showAddSheet = false
+        startAddSheetOnSimpleFin = false
+        showCustomSetupSheet = true
+      },
+    )
+  }
+
+  if (showCustomSetupSheet) {
+    CustomInstitutionSetupSheet(
+      onDismiss = { showCustomSetupSheet = false },
+      onProceed = { config ->
+        showCustomSetupSheet = false
+        customScrapeSession = config to null
+      },
     )
   }
 
@@ -395,6 +422,24 @@ fun DashboardScreen(
       onImport = { accounts ->
         onImportExperianAccounts(accounts)
         showExperianImport = false
+      },
+    )
+  }
+
+  customScrapeSession?.let { (config, targetAccount) ->
+    CustomScrapeScreen(
+      institutionConfig = config,
+      existingTargetAccount = targetAccount,
+      onClose = { customScrapeSession = null },
+      onSaveAccounts = { resolvedInstitutionName, drafts ->
+        onSaveCustomAccounts(
+          config.institutionIdOverride,
+          resolvedInstitutionName,
+          config.websiteUrl,
+          config.logoUri,
+          drafts,
+        )
+        customScrapeSession = null
       },
     )
   }
@@ -418,9 +463,27 @@ fun DashboardScreen(
       },
       onSaveAccountReminder = onSaveAccountReminder,
       onUpdateInstitutionImage = onUpdateInstitutionImage,
-      onSync = { provider ->
+      onSyncAccount = { account ->
         editingAccountId = null
-        openProviderFlow(provider)
+        if (account.provider == SyncProvider.CUSTOM) {
+          val websiteUrl =
+            (selectedInstitution.destination as? InstitutionDestination.Website)?.url
+              ?: account.customScrape?.balance?.pageUrl
+              ?: account.customScrape?.dueDate?.pageUrl
+              ?: ""
+          if (websiteUrl.isNotBlank()) {
+            customScrapeSession =
+              CustomInstitutionConfig(
+                institutionIdOverride = selectedInstitution.id,
+                institutionName = selectedInstitution.name,
+                websiteUrl = websiteUrl,
+              ) to account
+          } else {
+            showCustomSetupSheet = true
+          }
+        } else {
+          openProviderFlow(account.provider)
+        }
       },
     )
   }

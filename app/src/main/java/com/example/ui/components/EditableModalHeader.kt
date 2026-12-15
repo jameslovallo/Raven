@@ -68,6 +68,7 @@ fun EditableModalHeader(
   titleInputTestTag: String,
   subtitleTestTag: String,
   modifier: Modifier = Modifier,
+  overrideImageModel: Any? = null,
   trailingContent: (@Composable RowScope.() -> Unit)? = null,
 ) {
   var showImageMenu by remember { mutableStateOf(false) }
@@ -99,7 +100,7 @@ fun EditableModalHeader(
           Modifier.size(52.dp)
             .clip(CircleShape)
             .clickable(role = Role.Button, onClickLabel = "Change $institutionName image") {
-              if (!logoAssetName.isNullOrBlank()) {
+              if (!logoAssetName.isNullOrBlank() || overrideImageModel != null) {
                 showImageMenu = true
               } else {
                 filePickerLauncher.launch(arrayOf("image/*"))
@@ -116,6 +117,7 @@ fun EditableModalHeader(
           logoBase64 = logoBase64,
           logoUrl = logoUrl,
           logoAssetName = logoAssetName,
+          overrideImageModel = overrideImageModel,
           accessibilityLabel = "Change $institutionName image",
         )
       }

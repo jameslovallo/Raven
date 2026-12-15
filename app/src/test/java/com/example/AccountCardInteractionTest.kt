@@ -270,6 +270,7 @@ class AccountCardInteractionTest {
     composeTestRule.onNodeWithTag("settings_provider_heading_PLAID").assertIsDisplayed()
     composeTestRule.onNodeWithTag("settings_provider_heading_EXPERIAN").assertIsDisplayed()
     composeTestRule.onNodeWithTag("settings_provider_heading_SIMPLEFIN").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("settings_provider_heading_CUSTOM").assertIsDisplayed()
     composeTestRule.onNodeWithText("No accounts connected").assertDoesNotExist()
     composeTestRule.onNodeWithText("Loans · Hidden").assertDoesNotExist()
     val plaidHeadingBounds =

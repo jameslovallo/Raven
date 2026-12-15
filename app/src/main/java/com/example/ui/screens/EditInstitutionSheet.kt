@@ -84,6 +84,7 @@ fun EditInstitutionSheet(
       SyncProvider.PLAID -> "Plaid"
       SyncProvider.SIMPLEFIN -> "SimpleFIN"
       SyncProvider.EXPERIAN -> "Experian"
+      SyncProvider.CUSTOM -> "Custom"
       SyncProvider.MANUAL -> "Legacy manual"
     }
   val updatedDate =

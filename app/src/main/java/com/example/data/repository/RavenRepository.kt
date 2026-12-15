@@ -317,7 +317,7 @@ class RavenRepository(private val context: Context) {
             )
           SyncProvider.SIMPLEFIN ->
             simpleFinClient.fetchAccounts(accessUrl = conn.credential, connectionId = conn.id)
-          SyncProvider.MANUAL, SyncProvider.EXPERIAN -> Result.success(emptyList())
+          SyncProvider.MANUAL, SyncProvider.EXPERIAN, SyncProvider.CUSTOM -> Result.success(emptyList())
         }
 
       result

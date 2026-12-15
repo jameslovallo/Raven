@@ -57,6 +57,7 @@ fun AddAccountSheet(
   onLaunchPlaidLink: (PlaidProductFocus) -> Unit,
   onConnectSimpleFin: (String) -> Unit,
   onStartExperianImport: () -> Unit = {},
+  onStartCustomSetup: () -> Unit = {},
   startOnSimpleFin: Boolean = false,
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -115,6 +116,12 @@ fun AddAccountSheet(
               onLaunchPlaidLink(PlaidProductFocus.ALL)
             }
             ConnectChoiceButton(
+              icon = Icons.Rounded.Sync,
+              title = "SimpleFIN",
+              subtitle = "Banks, cards and loans with daily sync",
+              tag = "connect_choice_simplefin",
+            ) { page = ConnectPage.SIMPLEFIN }
+            ConnectChoiceButton(
               icon = Icons.Rounded.AccountBalance,
               title = "Experian",
               subtitle = "Review accounts from your credit report",
@@ -124,11 +131,14 @@ fun AddAccountSheet(
               onDismiss()
             }
             ConnectChoiceButton(
-              icon = Icons.Rounded.Sync,
-              title = "SimpleFIN",
-              subtitle = "Credit unions, loan servicers and retirement accounts",
-              tag = "connect_choice_simplefin",
-            ) { page = ConnectPage.SIMPLEFIN }
+              icon = Icons.Rounded.Language,
+              title = "Custom",
+              subtitle = "Scrape accounts from an institution website",
+              tag = "connect_choice_custom",
+            ) {
+              onDismiss()
+              onStartCustomSetup()
+            }
           }
         }
         ConnectPage.SIMPLEFIN -> {

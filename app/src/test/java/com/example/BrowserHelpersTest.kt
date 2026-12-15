@@ -205,27 +205,39 @@ class BrowserHelpersTest {
   }
 
   @Test
-  fun `account chooser omits custom account setup`() {
+  fun `account chooser orders plaid simplefin experian then custom`() {
+    var startedCustom = false
+    var dismissed = false
     composeTestRule.setContent {
       RavenTheme {
         AddAccountSheet(
           isSyncing = false,
-          onDismiss = {},
+          onDismiss = { dismissed = true },
           onLaunchPlaidLink = {},
           onConnectSimpleFin = {},
+          onStartCustomSetup = { startedCustom = true },
         )
       }
     }
 
     composeTestRule.onNodeWithTag("connect_choice_plaid").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("connect_choice_experian").assertIsDisplayed()
     composeTestRule.onNodeWithTag("connect_choice_simplefin").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Banks, cards and loans with daily sync").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("connect_choice_experian").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("connect_choice_custom").assertIsDisplayed()
     composeTestRule.onNodeWithTag("connect_choice_manual").assertDoesNotExist()
     val plaidTop = composeTestRule.onNodeWithTag("connect_choice_plaid").getBoundsInRoot().top
-    val experianTop = composeTestRule.onNodeWithTag("connect_choice_experian").getBoundsInRoot().top
     val simpleFinTop = composeTestRule.onNodeWithTag("connect_choice_simplefin").getBoundsInRoot().top
-    assertTrue(plaidTop < experianTop)
-    assertTrue(experianTop < simpleFinTop)
+    val experianTop = composeTestRule.onNodeWithTag("connect_choice_experian").getBoundsInRoot().top
+    val customTop = composeTestRule.onNodeWithTag("connect_choice_custom").getBoundsInRoot().top
+    assertTrue(plaidTop < simpleFinTop)
+    assertTrue(simpleFinTop < experianTop)
+    assertTrue(experianTop < customTop)
+
+    composeTestRule.onNodeWithTag("connect_choice_custom").performClick()
+    composeTestRule.waitForIdle()
+    assertTrue(startedCustom)
+    assertTrue(dismissed)
   }
 
   @Test

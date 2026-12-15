@@ -1,6 +1,7 @@
 package com.example.core
 
 import android.net.Uri
+import com.example.data.manual.CustomAccountDraft
 import com.example.data.manual.EXPERIAN_CONNECTION_ID
 import com.example.data.model.AccountItem
 import com.example.data.model.InstitutionCatalog
@@ -211,6 +212,70 @@ class SyncCoordinator(private val repository: RavenRepository) {
           "Synced $addedCount new account${if (addedCount == 1) "" else "s"} from Experian"
         else ->
           "Updated $updatedCount Experian account${if (updatedCount == 1) "" else "s"}"
+      }
+
+    val pushResult = pushCrossDeviceTargetsIfConfigured(merge.accounts, currentConnections, merge.institutions)
+    return when {
+      pushResult.needsDriveResolution != null -> pushResult.needsDriveResolution
+      pushResult.error != null ->
+        SyncWorkflowOutcome.Error(
+          message = pushResult.error,
+          accounts = merge.accounts,
+          connections = currentConnections,
+          institutions = merge.institutions,
+        )
+      pushResult.syncedTargetCount > 0 ->
+        SyncWorkflowOutcome.Updated(
+          accounts = merge.accounts,
+          connections = currentConnections,
+          institutions = merge.institutions,
+          statusMessage = "$summary & synced cross-device backup",
+          shouldSyncReminders = true,
+        )
+      else ->
+        SyncWorkflowOutcome.Updated(
+          accounts = merge.accounts,
+          connections = currentConnections,
+          institutions = merge.institutions,
+          statusMessage = summary,
+          shouldSyncReminders = true,
+        )
+    }
+  }
+
+  suspend fun syncCustomScrapedAccounts(
+    currentAccounts: List<AccountItem>,
+    currentConnections: List<LinkedConnection>,
+    currentInstitutions: List<InstitutionItem>,
+    institutionIdOverride: String? = null,
+    institutionName: String,
+    websiteUrl: String,
+    pickedImageUri: Uri? = null,
+    drafts: List<CustomAccountDraft>,
+  ): SyncWorkflowOutcome {
+    val logoAssetName = pickedImageUri?.let { uri -> repository.savePickedAsset(uri).getOrNull() }
+    val merge =
+      AccountEditLogic.applyCustomAccountDrafts(
+        existingAccounts = currentAccounts,
+        existingInstitutions = currentInstitutions,
+        institutionIdOverride = institutionIdOverride,
+        institutionName = institutionName,
+        websiteUrl = websiteUrl,
+        logoAssetName = logoAssetName,
+        drafts = drafts,
+      )
+    repository.savePayload(merge.accounts, currentConnections, merge.institutions)
+
+    val addedCount = merge.addedAccounts.size
+    val updatedCount = (drafts.size - addedCount).coerceAtLeast(0)
+    val summary =
+      when {
+        addedCount > 0 && updatedCount > 0 ->
+          "Saved ${drafts.size} accounts ($addedCount added, $updatedCount updated)"
+        addedCount > 0 ->
+          "Added $addedCount account${if (addedCount == 1) "" else "s"} from $institutionName"
+        else ->
+          "Updated $updatedCount account${if (updatedCount == 1) "" else "s"}"
       }
 
     val pushResult = pushCrossDeviceTargetsIfConfigured(merge.accounts, currentConnections, merge.institutions)

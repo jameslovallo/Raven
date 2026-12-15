@@ -26,6 +26,7 @@ import com.example.data.model.computeTotalAssetsCents
 import com.example.data.model.computeTotalDebtsCents
 import com.example.data.model.groupAccountsByCategory
 import com.example.data.model.visibleOnly
+import com.example.data.manual.CustomAccountDraft
 import com.example.data.manual.ExperianAccountDraft
 import com.example.data.repository.RavenRepository
 import com.example.data.sync.GoogleDriveAppDataSyncManager
@@ -353,6 +354,39 @@ class RavenViewModel(application: Application) : AndroidViewModel(application) {
               currentConnections = connectionsFlow.value,
               currentInstitutions = institutionsFlow.value,
               importedAccounts = imported,
+            )
+          )
+        }
+      } finally {
+        syncingFlow.value = false
+      }
+    }
+  }
+
+  fun saveCustomScrapedAccounts(
+    institutionIdOverride: String? = null,
+    institutionName: String,
+    websiteUrl: String,
+    pickedImageUri: Uri? = null,
+    drafts: List<CustomAccountDraft>,
+  ) {
+    val validDrafts = drafts.filter { it.accountLabel.isNotBlank() && it.balanceCents >= 0L }
+    if (validDrafts.isEmpty()) return
+    viewModelScope.launch {
+      syncingFlow.value = true
+      clearMessages()
+      try {
+        accountWriteMutex.withLock {
+          applyOutcome(
+            syncCoordinator.syncCustomScrapedAccounts(
+              currentAccounts = accountsFlow.value,
+              currentConnections = connectionsFlow.value,
+              currentInstitutions = institutionsFlow.value,
+              institutionIdOverride = institutionIdOverride,
+              institutionName = institutionName,
+              websiteUrl = websiteUrl,
+              pickedImageUri = pickedImageUri,
+              drafts = validDrafts,
             )
           )
         }

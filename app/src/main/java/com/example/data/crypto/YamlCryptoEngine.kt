@@ -3,10 +3,12 @@ package com.example.data.crypto
 import android.util.Base64
 import com.example.data.model.AccountCategory
 import com.example.data.model.AccountItem
+import com.example.data.model.CustomScrapeMetadata
 import com.example.data.model.InstitutionDestination
 import com.example.data.model.InstitutionItem
 import com.example.data.model.LinkedConnection
 import com.example.data.model.ReminderFrequency
+import com.example.data.model.ScrapedFieldSpec
 import com.example.data.model.SyncProvider
 import com.example.data.model.canonicalInstitutionId
 import com.example.data.manual.ExperianImportParser
@@ -68,7 +70,17 @@ object YamlCryptoEngine {
           "paymentDayOfMonth" to (account.paymentDayOfMonth ?: 0),
           "reminderAnchorDate" to (account.reminderAnchorDate ?: ""),
           "reminderFrequency" to (account.reminderFrequency?.name ?: ""),
-        )
+        ).apply {
+          account.customScrape?.let { scrape ->
+            val scrapeMap = linkedMapOf<String, Any>()
+            scrape.label?.let { putSpec(scrapeMap, "label", it) }
+            scrape.balance?.let { putSpec(scrapeMap, "balance", it) }
+            scrape.dueDate?.let { putSpec(scrapeMap, "dueDate", it) }
+            if (scrapeMap.isNotEmpty()) {
+              put("customScrape", scrapeMap)
+            }
+          }
+        }
       }
     val connectionMaps =
       connections.map { conn ->
@@ -226,6 +238,7 @@ object YamlCryptoEngine {
           paymentDayOfMonth = (entry["paymentDayOfMonth"] as? Number)?.toInt()?.takeIf { it in 1..31 },
           reminderAnchorDate = reminderAnchorDate,
           reminderFrequency = reminderFrequency,
+          customScrape = decodeCustomScrape(entry["customScrape"] as? Map<String, Any?>),
         )
       }
 
@@ -436,6 +449,41 @@ object YamlCryptoEngine {
     cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
     val plaintext = cipher.doFinal(ciphertext)
     return decodeConfigYaml(String(plaintext, StandardCharsets.UTF_8))
+  }
+
+  private fun putSpec(
+    target: MutableMap<String, Any>,
+    key: String,
+    spec: ScrapedFieldSpec,
+  ) {
+    target[key] =
+      linkedMapOf<String, Any>(
+        "pageUrl" to spec.pageUrl,
+        "selector" to spec.selector,
+        "lastValueText" to (spec.lastValueText ?: ""),
+      )
+  }
+
+  @Suppress("UNCHECKED_CAST")
+  private fun decodeFieldSpec(raw: Any?): ScrapedFieldSpec? {
+    val map = raw as? Map<String, Any?> ?: return null
+    val pageUrl = map["pageUrl"]?.toString()?.takeIf { it.isNotBlank() } ?: return null
+    val selector = map["selector"]?.toString()?.takeIf { it.isNotBlank() } ?: return null
+    val lastValueText = map["lastValueText"]?.toString()?.takeIf { it.isNotBlank() }
+    return ScrapedFieldSpec(
+      pageUrl = pageUrl,
+      selector = selector,
+      lastValueText = lastValueText,
+    )
+  }
+
+  private fun decodeCustomScrape(raw: Map<String, Any?>?): CustomScrapeMetadata? {
+    if (raw == null) return null
+    val label = decodeFieldSpec(raw["label"])
+    val balance = decodeFieldSpec(raw["balance"])
+    val dueDate = decodeFieldSpec(raw["dueDate"])
+    if (label == null && balance == null && dueDate == null) return null
+    return CustomScrapeMetadata(label = label, balance = balance, dueDate = dueDate)
   }
 
   private fun deriveKey(passphrase: CharArray, salt: ByteArray, iterations: Int): SecretKeySpec {
