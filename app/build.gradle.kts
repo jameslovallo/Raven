@@ -1,5 +1,17 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
 import java.util.Properties
+import org.gradle.api.tasks.Sync
+import org.gradle.process.CommandLineArgumentProvider
+
+val robolectricSdk by configurations.creating {
+  isCanBeConsumed = false
+  isCanBeResolved = true
+}
+
+val prepareRobolectricSdk by tasks.registering(Sync::class) {
+  from(robolectricSdk.elements)
+  into(layout.buildDirectory.dir("robolectric-sdk"))
+}
 
 plugins {
   alias(libs.plugins.android.application)
@@ -83,7 +95,23 @@ android {
     compose = true
     buildConfig = true
   }
-  testOptions { unitTests { isIncludeAndroidResources = true } }
+  testOptions {
+    unitTests {
+      isIncludeAndroidResources = true
+      all { test ->
+        test.dependsOn(prepareRobolectricSdk)
+        val sdkDir = layout.buildDirectory.dir("robolectric-sdk")
+        test.jvmArgumentProviders.add(
+          CommandLineArgumentProvider {
+            listOf(
+              "-Drobolectric.offline=true",
+              "-Drobolectric.dependency.dir=${sdkDir.get().asFile.absolutePath}",
+            )
+          }
+        )
+      }
+    }
+  }
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true
@@ -158,6 +186,7 @@ dependencies {
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)
   testImplementation(libs.robolectric)
+  robolectricSdk(libs.robolectric.android.all.instrumented) { isTransitive = false }
   androidTestImplementation(platform(libs.androidx.compose.bom))
   androidTestImplementation(libs.androidx.compose.ui.test.junit4)
   androidTestImplementation(libs.androidx.espresso.core)
