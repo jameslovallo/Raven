@@ -7,9 +7,9 @@ import com.example.ui.theme.RavenSurfaceContainerHighDark
 import com.example.ui.theme.RavenSurfaceContainerHighLight
 import com.example.ui.theme.RavenSurfaceContainerHighestDark
 import com.example.ui.theme.RavenSurfaceContainerLight
+import com.example.ui.theme.RavenSurfaceContainerLowDark
+import com.example.ui.theme.RavenSurfaceContainerLowestDark
 import com.example.ui.theme.RavenSurfaceContainerLowestLight
-import com.example.ui.theme.RavenSurfaceDark
-import com.example.ui.theme.RavenSurfaceLight
 import com.example.ui.theme.RavenTheme
 import com.example.ui.theme.RavenTonalRoles
 import org.junit.Assert.assertEquals
@@ -47,11 +47,11 @@ class ThemeTonalRolesTest {
     }
 
     composeTestRule.waitForIdle()
-    assertEquals(RavenSurfaceDark, topBackdrop)
+    assertEquals(RavenSurfaceContainerDark, topBackdrop)
     assertEquals(RavenSurfaceContainerDark, topAppBar)
-    assertEquals(RavenSurfaceContainerHighDark, topBackdropCard)
-    assertEquals(RavenSurfaceContainerDark, lowerSheet)
-    assertEquals(RavenSurfaceContainerHighDark, lowerSheetCard)
+    assertEquals(RavenSurfaceContainerDark, topBackdropCard)
+    assertEquals(RavenSurfaceContainerLowestDark, lowerSheet)
+    assertEquals(RavenSurfaceContainerLowDark, lowerSheetCard)
     assertEquals(RavenSurfaceContainerHighestDark, elevatedControl)
     assertEquals(RavenSurfaceContainerHighDark, sheet)
   }
@@ -79,11 +79,11 @@ class ThemeTonalRolesTest {
     }
 
     composeTestRule.waitForIdle()
-    assertEquals(RavenSurfaceLight, topBackdrop)
+    assertEquals(RavenSurfaceContainerLight, topBackdrop)
     assertEquals(RavenSurfaceContainerLight, topAppBar)
-    assertEquals(RavenSurfaceContainerLowestLight, topBackdropCard)
-    assertEquals(RavenSurfaceContainerLight, lowerSheet)
-    assertEquals(RavenSurfaceContainerLowestLight, lowerSheetCard)
+    assertEquals(RavenSurfaceContainerLight, topBackdropCard)
+    assertEquals(RavenSurfaceContainerLowestLight, lowerSheet)
+    assertEquals(RavenSurfaceContainerLight, lowerSheetCard)
     assertEquals(RavenSurfaceContainerHighLight, elevatedControl)
     assertEquals(RavenSurfaceContainerHighLight, sheet)
   }

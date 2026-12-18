@@ -94,31 +94,30 @@ object RavenTonalRoles {
   @Composable
   private fun isDark(): Boolean = LocalRavenDarkTheme.current ?: isSystemInDarkTheme()
 
-  /** Base app canvas behind headers, summary area, and Settings. M3 uses surface, not background. */
+  /** Header backdrop behind the top app bar, summary area, and Settings. */
   @Composable
-  fun topBackdrop(): androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surface
+  fun topBackdrop(): androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surfaceContainer
 
   /** Top app bar chrome, separated from the scrolling body. */
   @Composable
   fun topAppBar(): androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surfaceContainer
 
-  /** Standard cards sitting directly on the app canvas (summary grid and settings cards). */
+  /** Summary and settings cards. Same surface color as the header. */
   @Composable
-  fun topBackdropCard(): androidx.compose.ui.graphics.Color =
-    if (isDark()) MaterialTheme.colorScheme.surfaceContainerHigh
-    else MaterialTheme.colorScheme.surfaceContainerLowest
+  fun topBackdropCard(): androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surfaceContainer
 
-  /** Shaped category container below the summary grid. Matches the header surface color. */
+  /** Lower-elevation shaped container holding the account lists. */
   @Composable
-  fun lowerSheet(): androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surfaceContainer
+  fun lowerSheet(): androidx.compose.ui.graphics.Color =
+    MaterialTheme.colorScheme.surfaceContainerLowest
 
-  /** Standard cards sitting inside lowerSheet (institution cards and empty-state card). */
+  /** Cards sitting inside lowerSheet (institution cards and empty-state card). */
   @Composable
   fun lowerSheetCard(): androidx.compose.ui.graphics.Color =
-    if (isDark()) MaterialTheme.colorScheme.surfaceContainerHigh
-    else MaterialTheme.colorScheme.surfaceContainerLowest
+    if (isDark()) MaterialTheme.colorScheme.surfaceContainerLow
+    else MaterialTheme.colorScheme.surfaceContainer
 
-  /** Navigation bar chrome such as the floating capsule bottom nav. */
+  /** Elevated navigation controls such as the floating capsule bottom nav. */
   @Composable
   fun elevatedControl(): androidx.compose.ui.graphics.Color =
     if (isDark()) MaterialTheme.colorScheme.surfaceContainerHighest
