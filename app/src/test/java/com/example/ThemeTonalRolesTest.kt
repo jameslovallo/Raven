@@ -7,9 +7,8 @@ import com.example.ui.theme.RavenSurfaceContainerHighDark
 import com.example.ui.theme.RavenSurfaceContainerHighLight
 import com.example.ui.theme.RavenSurfaceContainerHighestDark
 import com.example.ui.theme.RavenSurfaceContainerLight
-import com.example.ui.theme.RavenSurfaceContainerLowLight
 import com.example.ui.theme.RavenSurfaceContainerLowDark
-import com.example.ui.theme.RavenSurfaceContainerLowestDark
+import com.example.ui.theme.RavenSurfaceContainerLowLight
 import com.example.ui.theme.RavenSurfaceContainerLowestLight
 import com.example.ui.theme.RavenTheme
 import com.example.ui.theme.RavenTonalRoles
@@ -51,8 +50,8 @@ class ThemeTonalRolesTest {
     assertEquals(RavenSurfaceContainerDark, topBackdrop)
     assertEquals(RavenSurfaceContainerDark, topAppBar)
     assertEquals(RavenSurfaceContainerHighestDark, topBackdropCard)
-    assertEquals(RavenSurfaceContainerLowestDark, lowerSheet)
-    assertEquals(RavenSurfaceContainerLowDark, lowerSheetCard)
+    assertEquals(RavenSurfaceContainerLowDark, lowerSheet)
+    assertEquals(RavenSurfaceContainerHighDark, lowerSheetCard)
     assertEquals(RavenSurfaceContainerHighestDark, elevatedControl)
     assertEquals(RavenSurfaceContainerHighDark, sheet)
   }
@@ -83,8 +82,8 @@ class ThemeTonalRolesTest {
     assertEquals(RavenSurfaceContainerLight, topBackdrop)
     assertEquals(RavenSurfaceContainerLight, topAppBar)
     assertEquals(RavenSurfaceContainerLowestLight, topBackdropCard)
-    assertEquals(RavenSurfaceContainerLowestLight, lowerSheet)
-    assertEquals(RavenSurfaceContainerLight, lowerSheetCard)
+    assertEquals(RavenSurfaceContainerLowLight, lowerSheet)
+    assertEquals(RavenSurfaceContainerHighLight, lowerSheetCard)
     assertEquals(RavenSurfaceContainerHighLight, elevatedControl)
     assertEquals(RavenSurfaceContainerHighLight, sheet)
   }

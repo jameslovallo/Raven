@@ -108,16 +108,15 @@ object RavenTonalRoles {
     if (isDark()) MaterialTheme.colorScheme.surfaceContainerHighest
     else MaterialTheme.colorScheme.surfaceContainerLowest
 
-  /** Lower-elevation shaped container holding the account lists. */
+  /** Shaped container holding the account lists, one step below the header like Google Messages. */
   @Composable
   fun lowerSheet(): androidx.compose.ui.graphics.Color =
-    MaterialTheme.colorScheme.surfaceContainerLowest
+    MaterialTheme.colorScheme.surfaceContainerLow
 
-  /** Cards sitting inside lowerSheet (institution cards and empty-state card). */
+  /** Elevated cards sitting inside lowerSheet (institution cards and empty-state card). */
   @Composable
   fun lowerSheetCard(): androidx.compose.ui.graphics.Color =
-    if (isDark()) MaterialTheme.colorScheme.surfaceContainerLow
-    else MaterialTheme.colorScheme.surfaceContainer
+    MaterialTheme.colorScheme.surfaceContainerHigh
 
   /** Elevated navigation controls such as the floating capsule bottom nav. */
   @Composable
