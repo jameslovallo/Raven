@@ -7,6 +7,7 @@ import com.example.ui.theme.RavenSurfaceContainerHighDark
 import com.example.ui.theme.RavenSurfaceContainerHighLight
 import com.example.ui.theme.RavenSurfaceContainerHighestDark
 import com.example.ui.theme.RavenSurfaceContainerLight
+import com.example.ui.theme.RavenSurfaceContainerLowLight
 import com.example.ui.theme.RavenSurfaceContainerLowDark
 import com.example.ui.theme.RavenSurfaceContainerLowestDark
 import com.example.ui.theme.RavenSurfaceContainerLowestLight
@@ -49,7 +50,7 @@ class ThemeTonalRolesTest {
     composeTestRule.waitForIdle()
     assertEquals(RavenSurfaceContainerDark, topBackdrop)
     assertEquals(RavenSurfaceContainerDark, topAppBar)
-    assertEquals(RavenSurfaceContainerDark, topBackdropCard)
+    assertEquals(RavenSurfaceContainerHighestDark, topBackdropCard)
     assertEquals(RavenSurfaceContainerLowestDark, lowerSheet)
     assertEquals(RavenSurfaceContainerLowDark, lowerSheetCard)
     assertEquals(RavenSurfaceContainerHighestDark, elevatedControl)
@@ -81,7 +82,7 @@ class ThemeTonalRolesTest {
     composeTestRule.waitForIdle()
     assertEquals(RavenSurfaceContainerLight, topBackdrop)
     assertEquals(RavenSurfaceContainerLight, topAppBar)
-    assertEquals(RavenSurfaceContainerLight, topBackdropCard)
+    assertEquals(RavenSurfaceContainerLowestLight, topBackdropCard)
     assertEquals(RavenSurfaceContainerLowestLight, lowerSheet)
     assertEquals(RavenSurfaceContainerLight, lowerSheetCard)
     assertEquals(RavenSurfaceContainerHighLight, elevatedControl)

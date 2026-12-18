@@ -102,9 +102,11 @@ object RavenTonalRoles {
   @Composable
   fun topAppBar(): androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surfaceContainer
 
-  /** Summary and settings cards. Same surface color as the header. */
+  /** Summary and settings cards. Distinct elevation from the header backdrop. */
   @Composable
-  fun topBackdropCard(): androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surfaceContainer
+  fun topBackdropCard(): androidx.compose.ui.graphics.Color =
+    if (isDark()) MaterialTheme.colorScheme.surfaceContainerHighest
+    else MaterialTheme.colorScheme.surfaceContainerLowest
 
   /** Lower-elevation shaped container holding the account lists. */
   @Composable
