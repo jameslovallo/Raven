@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -176,9 +175,10 @@ private fun ConnectChoiceButton(
   ) {
     Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
       if (iconRes != null) {
-        Image(
+        Icon(
           painter = painterResource(iconRes),
           contentDescription = null,
+          tint = MaterialTheme.colorScheme.primary,
           modifier = Modifier.size(24.dp),
         )
       } else if (icon != null) {
