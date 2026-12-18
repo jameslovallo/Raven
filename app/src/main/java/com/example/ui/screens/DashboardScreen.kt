@@ -239,12 +239,13 @@ fun DashboardScreen(
   val groupByCategory =
     remember(uiState.categoryGroups) { uiState.categoryGroups.associateBy { it.category } }
 
-  val topBackdrop = RavenTonalRoles.topBackdrop()
+  val appBackground = RavenTonalRoles.topBackdrop()
+  val topBarColor = RavenTonalRoles.topAppBar()
   val isCurrentlySyncing = uiState.isRefreshingBalances || uiState.isSyncing
 
   Scaffold(
     contentWindowInsets = WindowInsets(0, 0, 0, 0),
-    containerColor = topBackdrop,
+    containerColor = appBackground,
     snackbarHost = {
       Box(
         modifier =
@@ -256,13 +257,13 @@ fun DashboardScreen(
     },
     topBar = {
       TopAppBar(
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = topBackdrop),
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = topBarColor),
         navigationIcon = {
           Box(
             modifier = Modifier.padding(start = 12.dp, end = 4.dp).size(48.dp),
             contentAlignment = Alignment.Center,
           ) {
-            RavenEmblem(size = 24.dp, tint = MaterialTheme.colorScheme.onBackground)
+            RavenEmblem(size = 24.dp, tint = MaterialTheme.colorScheme.onSurface)
           }
         },
         title = {
@@ -270,7 +271,7 @@ fun DashboardScreen(
             text = formatCurrencyCents(uiState.netBalanceCents, wholeDollars = true),
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onBackground,
+            color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.testTag("header_net_worth"),
           )
         },
@@ -291,7 +292,7 @@ fun DashboardScreen(
             Icon(
               imageVector = Icons.Outlined.Settings,
               contentDescription = "Settings",
-              tint = MaterialTheme.colorScheme.onBackground,
+              tint = MaterialTheme.colorScheme.onSurface,
             )
           }
         },

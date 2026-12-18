@@ -108,6 +108,7 @@ fun SettingsScreen(
   BackHandler(onBack = onDismiss)
 
   val backdropColor = RavenTonalRoles.topBackdrop()
+  val topBarColor = RavenTonalRoles.topAppBar()
   val cardColor = RavenTonalRoles.topBackdropCard()
   val navBarBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
@@ -150,7 +151,7 @@ fun SettingsScreen(
             )
           }
         },
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = backdropColor),
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = topBarColor),
       )
     },
   ) { innerPadding ->

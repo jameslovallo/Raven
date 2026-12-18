@@ -43,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.sync.PlaidProductFocus
 import com.example.ui.browser.SimpleFinWebContent
+import com.example.ui.theme.RavenTonalRoles
 
 private enum class ConnectPage(val title: String) {
   CHOOSER("Connect account"),
@@ -69,6 +70,7 @@ fun AddAccountSheet(
     onDismissRequest = onDismiss,
     sheetState = sheetState,
     shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+    containerColor = RavenTonalRoles.sheet(),
   ) {
     Column(
       modifier =

@@ -583,9 +583,8 @@ private fun CustomSelectionGuideBar(
   onCancel: () -> Unit,
 ) {
   Surface(
-    color = MaterialTheme.colorScheme.secondaryContainer,
-    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-    tonalElevation = 2.dp,
+    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    contentColor = MaterialTheme.colorScheme.onSurface,
     modifier = Modifier.fillMaxWidth().testTag("custom_selection_guide_bar"),
   ) {
     Column(
@@ -640,7 +639,7 @@ private fun CustomSelectionGuideBar(
           style = MaterialTheme.typography.bodySmall,
           color =
             if (isError) MaterialTheme.colorScheme.error
-            else MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
+            else MaterialTheme.colorScheme.onSurfaceVariant,
         )
       }
     }

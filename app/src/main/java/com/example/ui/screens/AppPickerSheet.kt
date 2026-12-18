@@ -45,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.ui.components.AppInfo
 import com.example.ui.components.rememberDrawableBitmap
+import com.example.ui.theme.RavenTonalRoles
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -74,6 +75,7 @@ fun AppPickerSheet(
     onDismissRequest = onDismiss,
     sheetState = sheetState,
     shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+    containerColor = RavenTonalRoles.sheet(),
   ) {
     Column(
       modifier =

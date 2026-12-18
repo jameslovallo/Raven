@@ -225,7 +225,7 @@ fun CategoryEmptyCard(
     ) {
       Surface(
         shape = CircleShape,
-        color = RavenTonalRoles.elevatedControl(),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = Modifier.size(56.dp),
       ) {
         Box(contentAlignment = Alignment.Center) {

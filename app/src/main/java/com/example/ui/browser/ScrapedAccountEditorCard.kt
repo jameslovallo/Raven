@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -43,7 +44,14 @@ internal fun ScrapedAccountEditorCard(
   tagPrefix: String,
   modifier: Modifier = Modifier,
 ) {
-  Card(modifier = modifier.fillMaxWidth().testTag("${tagPrefix}_account_$index")) {
+  Card(
+    colors =
+      CardDefaults.cardColors(
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+      ),
+    modifier = modifier.fillMaxWidth().testTag("${tagPrefix}_account_$index"),
+  ) {
     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
       Row(verticalAlignment = Alignment.CenterVertically) {
         Checkbox(

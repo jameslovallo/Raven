@@ -57,6 +57,7 @@ import com.example.data.model.InstitutionDestination
 import com.example.data.model.SyncProvider
 import com.example.ui.browser.normalizeTypedUrl
 import com.example.ui.components.EditableModalHeader
+import com.example.ui.theme.RavenTonalRoles
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -182,7 +183,7 @@ fun EditInstitutionSheet(
     },
     sheetState = sheetState,
     shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    containerColor = RavenTonalRoles.sheet(),
     contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
   ) {
     Column(

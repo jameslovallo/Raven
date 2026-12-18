@@ -47,7 +47,7 @@ val RavenOnTertiaryDark = Color(0xFF161616)
 val RavenTertiaryContainerDark = Color(0xFF242424)
 val RavenOnTertiaryContainerDark = Color(0xFFE0E0E0)
 
-val RavenBackgroundDark = Color(0xFF0A0A0A)
+val RavenBackgroundDark = Color(0xFF0E0E0E)
 val RavenOnBackgroundDark = Color(0xFFF2F2F2)
 val RavenSurfaceDark = Color(0xFF0E0E0E)
 val RavenOnSurfaceDark = Color(0xFFF2F2F2)

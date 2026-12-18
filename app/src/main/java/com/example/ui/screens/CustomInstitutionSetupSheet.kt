@@ -41,6 +41,7 @@ import com.example.data.model.canonicalInstitutionId
 import com.example.data.model.institutionIconUrl
 import com.example.ui.browser.normalizeTypedUrl
 import com.example.ui.components.EditableModalHeader
+import com.example.ui.theme.RavenTonalRoles
 
 data class CustomInstitutionConfig(
   val institutionIdOverride: String? = null,
@@ -80,7 +81,7 @@ fun CustomInstitutionSetupSheet(
     onDismissRequest = onDismiss,
     sheetState = sheetState,
     shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    containerColor = RavenTonalRoles.sheet(),
     contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
   ) {
     Column(

@@ -72,7 +72,7 @@ fun InstitutionsSection(
       text = "Accounts",
       style = MaterialTheme.typography.headlineSmall,
       fontWeight = FontWeight.Bold,
-      color = MaterialTheme.colorScheme.onBackground,
+      color = MaterialTheme.colorScheme.onSurface,
     )
 
     providerSections.forEach { provider ->
@@ -99,7 +99,7 @@ fun InstitutionsSection(
             text = providerTitle,
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onBackground,
+            color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).testTag("settings_provider_heading_${provider.name}"),
@@ -290,7 +290,7 @@ fun CrossDeviceSyncSection(
       text = "Cross-device sync",
       style = MaterialTheme.typography.headlineSmall,
       fontWeight = FontWeight.Bold,
-      color = MaterialTheme.colorScheme.onBackground,
+      color = MaterialTheme.colorScheme.onSurface,
     )
 
     if (hasConfiguredSync) {

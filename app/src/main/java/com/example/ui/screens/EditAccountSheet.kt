@@ -52,6 +52,7 @@ import com.example.reminders.PaymentReminders
 import com.example.ui.components.CategoryDropdownField
 import com.example.ui.components.EditableModalHeader
 import com.example.ui.components.ReminderScheduleRow
+import com.example.ui.theme.RavenTonalRoles
 import java.time.LocalDate
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -118,7 +119,7 @@ fun EditAccountSheet(
     onDismissRequest = onDismiss,
     sheetState = sheetState,
     shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    containerColor = RavenTonalRoles.sheet(),
     contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
   ) {
     Column(
