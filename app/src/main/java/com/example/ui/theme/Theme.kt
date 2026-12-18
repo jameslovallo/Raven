@@ -104,10 +104,9 @@ object RavenTonalRoles {
   fun topBackdropCard(): androidx.compose.ui.graphics.Color =
     MaterialTheme.colorScheme.surfaceContainerLow
 
-  /** Bright contrast panel holding the pager and bottom navigation below the summary grid. */
+  /** Shaped category container below the summary grid. Matches the header canvas tone. */
   @Composable
-  fun lowerSheet(): androidx.compose.ui.graphics.Color =
-    MaterialTheme.colorScheme.surfaceContainerLowest
+  fun lowerSheet(): androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surface
 
   /** Standard cards sitting inside lowerSheet (institution cards and empty-state card). */
   @Composable
