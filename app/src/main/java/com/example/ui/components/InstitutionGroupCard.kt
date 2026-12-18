@@ -225,14 +225,14 @@ fun CategoryEmptyCard(
     ) {
       Surface(
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = MaterialTheme.colorScheme.secondaryContainer,
         modifier = Modifier.size(56.dp),
       ) {
         Box(contentAlignment = Alignment.Center) {
           Icon(
             imageVector = section.icon(),
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurface,
+            tint = MaterialTheme.colorScheme.onSecondaryContainer,
             modifier = Modifier.size(26.dp),
           )
         }

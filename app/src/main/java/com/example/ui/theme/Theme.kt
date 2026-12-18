@@ -91,6 +91,9 @@ val RavenShapes =
  * uses surfaceContainer, cards use surfaceContainerLow, and sheets use surfaceContainerHigh.
  */
 object RavenTonalRoles {
+  @Composable
+  private fun isDark(): Boolean = LocalRavenDarkTheme.current ?: isSystemInDarkTheme()
+
   /** Base app canvas behind headers, summary area, and Settings. M3 uses surface, not background. */
   @Composable
   fun topBackdrop(): androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surface
@@ -102,21 +105,24 @@ object RavenTonalRoles {
   /** Standard cards sitting directly on the app canvas (summary grid and settings cards). */
   @Composable
   fun topBackdropCard(): androidx.compose.ui.graphics.Color =
-    MaterialTheme.colorScheme.surfaceContainerLow
+    if (isDark()) MaterialTheme.colorScheme.surfaceContainerHigh
+    else MaterialTheme.colorScheme.surfaceContainerLowest
 
-  /** Shaped category container below the summary grid. Matches the header canvas tone. */
+  /** Shaped category container below the summary grid. Matches the header surface color. */
   @Composable
-  fun lowerSheet(): androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surface
+  fun lowerSheet(): androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surfaceContainer
 
   /** Standard cards sitting inside lowerSheet (institution cards and empty-state card). */
   @Composable
   fun lowerSheetCard(): androidx.compose.ui.graphics.Color =
-    MaterialTheme.colorScheme.surfaceContainerLow
+    if (isDark()) MaterialTheme.colorScheme.surfaceContainerHigh
+    else MaterialTheme.colorScheme.surfaceContainerLowest
 
   /** Navigation bar chrome such as the floating capsule bottom nav. */
   @Composable
   fun elevatedControl(): androidx.compose.ui.graphics.Color =
-    MaterialTheme.colorScheme.surfaceContainer
+    if (isDark()) MaterialTheme.colorScheme.surfaceContainerHighest
+    else MaterialTheme.colorScheme.surfaceContainerHigh
 
   /** Modal bottom sheets use the high surface container tone. */
   @Composable

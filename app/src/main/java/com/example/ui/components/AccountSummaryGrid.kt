@@ -132,7 +132,7 @@ private fun SummaryTypeCard(
         Text(
           text = section.shortDisplayName,
           style = MaterialTheme.typography.titleMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          color = MaterialTheme.colorScheme.onSurface,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
         )
