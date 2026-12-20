@@ -276,7 +276,7 @@ fun DashboardScreen(
         },
         actions = {
           AnimatedVisibility(
-            visible = uiState.isSyncing,
+            visible = isCurrentlySyncing,
             enter = fadeIn(tween(180)) + scaleIn(tween(180)),
             exit = fadeOut(tween(180)) + scaleOut(tween(180)),
           ) {
