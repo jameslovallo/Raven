@@ -45,7 +45,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -241,6 +240,10 @@ fun DashboardScreen(
   val topBarColor = RavenTonalRoles.topAppBar()
   val isCurrentlySyncing = uiState.isRefreshingBalances || uiState.isSyncing
   val isPullRefreshing = uiState.isRefreshingBalances
+  val pullProgress by remember(pullToRefreshState) {
+    derivedStateOf { pullToRefreshState.distanceFraction.coerceIn(0f, 1f) }
+  }
+  val showHeaderSyncIndicator = isCurrentlySyncing || pullProgress > 0f
 
   Scaffold(
     contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -276,12 +279,20 @@ fun DashboardScreen(
         },
         actions = {
           AnimatedVisibility(
-            visible = isCurrentlySyncing,
+            visible = showHeaderSyncIndicator,
             enter = fadeIn(tween(180)) + scaleIn(tween(180)),
             exit = fadeOut(tween(180)) + scaleOut(tween(180)),
           ) {
+            val growth = if (isCurrentlySyncing) 1f else pullProgress
             ScallopedSyncIndicator(
-              modifier = Modifier.padding(end = 6.dp).testTag("sync_scalloped_indicator"),
+              modifier =
+                Modifier.padding(end = 6.dp)
+                  .graphicsLayer {
+                    scaleX = growth
+                    scaleY = growth
+                    alpha = growth
+                  }
+                  .testTag("sync_scalloped_indicator"),
             )
           }
           IconButton(
@@ -304,13 +315,7 @@ fun DashboardScreen(
       state = pullToRefreshState,
       modifier = Modifier.fillMaxSize().padding(top = innerPadding.calculateTopPadding()),
       contentAlignment = Alignment.TopCenter,
-      indicator = {
-        PullToRefreshSyncIndicator(
-          state = pullToRefreshState,
-          isRefreshing = isPullRefreshing,
-          modifier = Modifier.align(Alignment.TopCenter),
-        )
-      },
+      indicator = {},
     ) {
       Column(
         modifier = Modifier.fillMaxSize(),
@@ -612,34 +617,6 @@ fun DashboardScreen(
         }
       },
     )
-  }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun PullToRefreshSyncIndicator(
-  state: PullToRefreshState,
-  isRefreshing: Boolean,
-  modifier: Modifier = Modifier,
-) {
-  val isVisible by remember(state, isRefreshing) {
-    derivedStateOf { isRefreshing || state.distanceFraction > 0f }
-  }
-  if (isVisible) {
-    Box(
-      modifier =
-        modifier
-          .graphicsLayer {
-            val growth = state.distanceFraction.coerceIn(0f, 1f)
-            scaleX = growth
-            scaleY = growth
-            alpha = growth
-          }
-          .testTag("pull_to_refresh_indicator"),
-      contentAlignment = Alignment.Center,
-    ) {
-      ScallopedSyncIndicator(modifier = Modifier.testTag("sync_scalloped_indicator"))
-    }
   }
 }
 
