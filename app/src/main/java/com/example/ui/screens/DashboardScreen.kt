@@ -45,8 +45,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshState
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,6 +61,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -172,7 +176,7 @@ fun DashboardScreen(
   var pendingAppPicker by remember { mutableStateOf<Pair<List<String>, String>?>(null) }
   var appPickerFromSettings by remember { mutableStateOf(false) }
   var availableAppsForPicker by remember { mutableStateOf<List<AppInfo>>(emptyList()) }
-  var pullRefreshing by remember { mutableStateOf(false) }
+  val pullToRefreshState = rememberPullToRefreshState()
 
   val activeOrganizations =
     remember(uiState.accounts, uiState.connections, uiState.institutions) {
@@ -217,12 +221,6 @@ fun DashboardScreen(
     }
   }
 
-  LaunchedEffect(pullRefreshing) {
-    if (pullRefreshing) {
-      pullRefreshing = false
-    }
-  }
-
   LaunchedEffect(uiState.statusMessage, uiState.errorMessage) {
     val msg = uiState.errorMessage ?: uiState.statusMessage
     if (msg != null) {
@@ -242,6 +240,7 @@ fun DashboardScreen(
   val appBackground = RavenTonalRoles.topBackdrop()
   val topBarColor = RavenTonalRoles.topAppBar()
   val isCurrentlySyncing = uiState.isRefreshingBalances || uiState.isSyncing
+  val isPullRefreshing = uiState.isRefreshingBalances
 
   Scaffold(
     contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -277,7 +276,7 @@ fun DashboardScreen(
         },
         actions = {
           AnimatedVisibility(
-            visible = isCurrentlySyncing,
+            visible = uiState.isSyncing,
             enter = fadeIn(tween(180)) + scaleIn(tween(180)),
             exit = fadeOut(tween(180)) + scaleOut(tween(180)),
           ) {
@@ -300,13 +299,18 @@ fun DashboardScreen(
     },
   ) { innerPadding ->
     PullToRefreshBox(
-      isRefreshing = pullRefreshing,
-      onRefresh = {
-        pullRefreshing = true
-        onRefreshLiveBalances()
-      },
+      isRefreshing = isPullRefreshing,
+      onRefresh = onRefreshLiveBalances,
+      state = pullToRefreshState,
       modifier = Modifier.fillMaxSize().padding(top = innerPadding.calculateTopPadding()),
       contentAlignment = Alignment.TopCenter,
+      indicator = {
+        PullToRefreshSyncIndicator(
+          state = pullToRefreshState,
+          isRefreshing = isPullRefreshing,
+          modifier = Modifier.align(Alignment.TopCenter),
+        )
+      },
     ) {
       Column(
         modifier = Modifier.fillMaxSize(),
@@ -608,6 +612,34 @@ fun DashboardScreen(
         }
       },
     )
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PullToRefreshSyncIndicator(
+  state: PullToRefreshState,
+  isRefreshing: Boolean,
+  modifier: Modifier = Modifier,
+) {
+  val isVisible by remember(state, isRefreshing) {
+    derivedStateOf { isRefreshing || state.distanceFraction > 0f }
+  }
+  if (isVisible) {
+    Box(
+      modifier =
+        modifier
+          .graphicsLayer {
+            val growth = state.distanceFraction.coerceIn(0f, 1f)
+            scaleX = growth
+            scaleY = growth
+            alpha = growth
+          }
+          .testTag("pull_to_refresh_indicator"),
+      contentAlignment = Alignment.Center,
+    ) {
+      ScallopedSyncIndicator(modifier = Modifier.testTag("sync_scalloped_indicator"))
+    }
   }
 }
 
