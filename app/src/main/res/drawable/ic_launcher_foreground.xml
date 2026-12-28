@@ -7,10 +7,11 @@
     android:viewportHeight="108">
     <!-- Raven icon in a natural raven-black palette (slate to near-black).
          A geometric bark branch spans the full icon width, lower on the left
-         and higher on the right, drawn behind the raven so it sits on it. -->
+         and higher on the right, drawn behind the raven so it sits on it.
+         The raven keeps its cutout eye, filled here with a pale eye dot. -->
     <path
         android:fillColor="#6B4F3A"
-        android:pathData="M0,75 L108,67 L108,73 L0,79.4 Z M76,70.4 L85.5,69.7 L93.5,61.5 Z" />
+        android:pathData="M0,75 L108,67 L108,73 L0,79.4 Z M93.5,61.5 L85.5,69.7 L76,70.4 Z" />
     <group
         android:scaleX="0.84" android:scaleY="0.84" android:translateX="8.64" android:translateY="8.64">
         <path
@@ -28,5 +29,8 @@
                 </gradient>
             </aapt:attr>
         </path>
+        <path
+            android:fillColor="#DCE8E6"
+            android:pathData="M61.8,33.5 A1.6,1.6 0 1,0 61.8,36.7 A1.6,1.6 0 1,0 61.8,33.5 Z" />
     </group>
 </vector>
