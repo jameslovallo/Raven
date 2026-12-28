@@ -4,11 +4,11 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <path
+        android:fillColor="#000000"
+        android:pathData="M0,75 L108,67 L108,73 L0,79.4 Z M77.5,70.6 L81.8,70.2 L94.6,61.4 L92,60 Z" />
     <group
-        android:scaleX="0.84"
-        android:scaleY="0.84"
-        android:translateX="8.64"
-        android:translateY="8.64">
+        android:scaleX="0.84" android:scaleY="0.84" android:translateX="8.64" android:translateY="8.64">
         <path
             android:fillColor="#000000"
             android:fillType="evenOdd"
