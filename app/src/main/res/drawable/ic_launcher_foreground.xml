@@ -10,7 +10,7 @@
          and higher on the right, drawn behind the raven so it sits on it. -->
     <path
         android:fillColor="#6B4F3A"
-        android:pathData="M0,75 L108,67 L108,73 L0,79.4 Z M77.5,70.6 L81.8,70.2 L94.6,61.4 L92,60 Z" />
+        android:pathData="M0,75 L108,67 L108,73 L0,79.4 Z M76,70.4 L85.5,69.7 L93.5,61.5 Z" />
     <group
         android:scaleX="0.84" android:scaleY="0.84" android:translateX="8.64" android:translateY="8.64">
         <path
